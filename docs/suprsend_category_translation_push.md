@@ -22,7 +22,7 @@ suprsend category translation push [flags]
   # Push from a custom directory (the directory that contains the locale files)
   suprsend category translation push --dir ./my-categories/translations
 
-  # Dry run: list the locale files, without reading them or calling the API
+  # Dry run: see which locales differ from the workspace, without changing anything
   suprsend category translation push --dry-run
 ```
 
@@ -30,7 +30,7 @@ suprsend category translation push [flags]
 
 ```
   -d, --dir string      Directory containing translation JSON files (default: suprsend/preference_categories/translations)
-  -n, --dry-run         List the locale files as would-push, without reading them or calling the API
+  -n, --dry-run         Compare each locale with the workspace and report what a real push would do, without changing anything (reads only)
   -h, --help            help for push
       --locale string   Locale code to push, e.g., es, fr (omit to push all)
 ```

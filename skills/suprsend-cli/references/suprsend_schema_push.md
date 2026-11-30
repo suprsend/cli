@@ -20,14 +20,14 @@ suprsend schema push [<slug>] [flags]
   # Push an inline JSON Schema instead of reading payload_schema.json
   suprsend schema push order-placed --json '{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}'
 
-  # Dry run: check the local files and compile each JSON Schema, without calling the API
+  # Dry run: check the local files and see which schemas differ from the workspace
   suprsend schema push --dry-run
 ```
 
 ### Tips
 
 - Push writes to the **draft** state. Run `suprsend schema commit` to promote draft → live, or pass `--commit` to push + commit in one step.
-- `--dry-run` makes no API calls. It reads the local files, compiles each payload schema (`payload_schema.json`, or the `--json` value) locally as JSON Schema (draft 2020-12; root `type` must be `object`), and reports every schema that passes as `would-push` (`would-commit` with `--commit`). It does not compare with the workspace, so a real run may report `unchanged` for the same schemas, and it does not check that the workspace exists. Nothing is validated server-side.
+- `--dry-run` first checks the local files as a real push does (each payload schema, `payload_schema.json` or the `--json` value, is compiled locally as JSON Schema draft 2020-12; root `type` must be `object`), then compares each schema with the workspace's draft and sends nothing: `would-create`, `would-update`, `unchanged`, or with `--commit` `would-commit` when there is nothing to send. Nothing is validated server-side. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.
 - After committing a schema change, regenerate types with `suprsend generate-types <language>` so consuming code stays in sync.
 - With `--commit`, a schema that is saved as a draft but not committed (for example an empty JSON Schema) is an error: the command exits non-zero with the API's reason. A schema whose draft already matches live counts as success (nothing to commit).
 - `-F/--force` only skips the confirmation prompt for `--commit`; it does not change what is committed. The prompt only appears when stdin is a TTY, so in non-interactive shells (CI, agents) `--commit` proceeds without asking even without `-F`.
@@ -40,7 +40,7 @@ suprsend schema push [<slug>] [flags]
   -c, --commit                  Promote changes from draft to live after pushing
       --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing schema files (default: ./suprsend/schemas)
-  -n, --dry-run                 Check the local files and list them as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
   -j, --json string             Payload JSON Schema as a JSON object, used instead of payload_schema.json (requires a slug, positional or --slug). Must be a valid JSON Schema with root type "object", e.g. '{"type":"object","properties":{"key":{"type":"string"}}}'

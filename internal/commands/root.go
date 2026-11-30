@@ -132,7 +132,9 @@ func resolveWorkspace(cmd *cobra.Command) error {
 		}
 		log.Warnf("no workspace given; using the default workspace %q (pass -w, set SUPRSEND_WORKSPACE, or set workspace in the profile)", ws.Value)
 	}
-	if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
+	// A dry run of commit, enable or disable calls nothing. A dry run of
+	// push reads the workspace to compare with, so it is checked too.
+	if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun && cmd.Name() != "push" {
 		return nil
 	}
 	return utils.CheckWorkspace(ws.Value)

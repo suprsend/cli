@@ -37,10 +37,10 @@ var translationPushCmd = &cobra.Command{
   # Push from a custom directory (the directory that contains the locale files)
   suprsend category translation push --dir ./my-categories/translations
 
-  # Dry run: list the locale files, without reading them or calling the API
+  # Dry run: see which locales differ from the workspace, without changing anything
   suprsend category translation push --dry-run`,
 	Annotations: map[string]string{
-		"skills:tip.a-result": "Each locale is compared with the workspace's and reported on stdout as `created` or `updated` (translations go live immediately), `unchanged` (the workspace already has the same, so nothing was sent), `skipped` (English) or `failed`, followed by a summary. Keys the API didn't save (not a section or category slug in the workspace) are named in the locale's result line: fix or remove them, since the locale is otherwise pushed again every time; with `-o json` the result is one JSON object with `items` and `counts`. `--dry-run` makes no API calls and does not read the files: every non-English locale file is reported `would-push`, including ones a real push would report `unchanged` or fail to parse.",
+		"skills:tip.a-result": "Each locale is compared with the workspace's and reported on stdout as `created` or `updated` (translations go live immediately), `unchanged` (the workspace already has the same, so nothing was sent), `skipped` (English) or `failed`, followed by a summary. Keys the API didn't save (not a section or category slug in the workspace) are named in the locale's result line: fix or remove them, since the locale is otherwise pushed again every time; with `-o json` the result is one JSON object with `items` and `counts`. `--dry-run` reads each locale file, compares it with the workspace's and sends nothing: `would-create`, `would-update` or `unchanged`. It needs a working token and an existing workspace.",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
@@ -136,13 +136,6 @@ func PushTranslations(report *utils.Report, workspace, locale, dir string, dryRu
 		report.Add(translationResource(fileName), utils.StatusSkipped, "English is the source of truth and can't be pushed")
 	}
 
-	if dryRun {
-		for _, fileName := range pushable {
-			report.Add(translationResource(fileName), utils.StatusWouldPush, "")
-		}
-		return stats, nil
-	}
-
 	mgmntClient := utils.GetSuprSendMgmntClient()
 	fail := func(fileName, action string, err error) {
 		stats.Failed++
@@ -167,7 +160,7 @@ func PushTranslations(report *utils.Report, workspace, locale, dir string, dryRu
 		}
 
 		spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s...", fileName))
-		status, detail, err := PushLocale(mgmntClient, workspace, fileLocale, translation)
+		status, detail, err := PushLocale(mgmntClient, workspace, fileLocale, translation, dryRun)
 		spinner.Stop("")
 		if err != nil {
 			fail(fileName, "failed to push", err)
@@ -191,14 +184,17 @@ func translationResource(fileName string) string {
 func init() {
 	translationPushCmd.Flags().String("locale", "", "Locale code to push, e.g., es, fr (omit to push all)")
 	translationPushCmd.Flags().StringP("dir", "d", "", "Directory containing translation JSON files (default: "+defaultDir+")")
-	translationPushCmd.Flags().BoolP("dry-run", "n", false, "List the locale files as would-push, without reading them or calling the API")
+	translationPushCmd.Flags().BoolP("dry-run", "n", false, "Compare each locale with the workspace and report what a real push would do, without changing anything (reads only)")
 	TranslationCmd.AddCommand(translationPushCmd)
 }
 
 // PushLocale pushes one locale's translations unless the workspace already
 // has the same, and returns the report status (created, updated or
 // unchanged) and detail. The detail names any keys the API didn't save.
-func PushLocale(client *mgmnt.SS_MgmntClient, workspace, locale string, translation mgmnt.PreferenceTranslationContent) (string, string, error) {
+//
+// With dryRun it compares and sends nothing: would-create, would-update or
+// unchanged.
+func PushLocale(client *mgmnt.SS_MgmntClient, workspace, locale string, translation mgmnt.PreferenceTranslationContent, dryRun bool) (string, string, error) {
 	remote, err := client.GetPreferenceTranslationsForLocale(workspace, locale)
 	exists := true
 	switch {
@@ -209,6 +205,14 @@ func PushLocale(client *mgmnt.SS_MgmntClient, workspace, locale string, translat
 	}
 	if exists && remote != nil && state.Fingerprint(*remote) == state.Fingerprint(translation) {
 		return utils.StatusUnchanged, "live", nil
+	}
+	if dryRun {
+		status := utils.StatusUpdated
+		if !exists {
+			status = utils.StatusCreated
+		}
+		s, d := utils.DryRunStatus(status, "goes live at once", false)
+		return s, d, nil
 	}
 	skipped, err := client.PushPreferenceTranslation(workspace, locale, translation)
 	if err != nil {

@@ -368,3 +368,53 @@ func TestFileWithoutIsEnabledIsNotALocalChange(t *testing.T) {
 		t.Fatalf("local edit after a workspace change: err = %v, want api-conflict", err)
 	}
 }
+
+// A dry run makes the same decision as a real push from the same reads, and
+// sends and records nothing.
+func TestDryRunComparesAndSendsNothing(t *testing.T) {
+	api := &fakeAPI{drafts: map[string]map[string]any{}}
+	api.save("welcome", map[string]any{"slug": "welcome", "name": "Welcome", "tree": map[string]any{"nodes": []any{"email"}}})
+	srv := httptest.NewServer(api.handler(t))
+	defer srv.Close()
+	client := mgmnt.NewClientWithUrls("token", srv.URL+"/", srv.URL+"/", false)
+
+	st, err := state.Load(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := copyMap(api.drafts["welcome"])
+	RecordPulled(st, "staging", local, nil)
+	recorded, _ := st.Get("staging", "welcome")
+	dry := pushOptions{state: st, dryRun: true}
+
+	check := func(step, slug string, wf map[string]any, o pushOptions, want string) {
+		t.Helper()
+		status, _, err := pushOne(client, "staging", slug, wf, o)
+		if err != nil || status != want {
+			t.Fatalf("%s: got %q, %v; want %q", step, status, err, want)
+		}
+	}
+	check("right after pull", "welcome", local, dry, utils.StatusUnchanged)
+	check("right after pull, with commit", "welcome", local, pushOptions{state: st, dryRun: true, commit: true}, utils.StatusWouldCommit)
+	check("a workflow the workspace doesn't have", "brand-new", copyMap(local), dry, utils.StatusWouldCreate)
+
+	edited := copyMap(local)
+	edited["name"] = "Welcome!"
+	check("a local edit", "welcome", edited, dry, utils.StatusWouldUpdate)
+
+	// Someone edits the draft in the dashboard.
+	api.edit("welcome", "tree", map[string]any{"nodes": []any{"email", "sms"}})
+	check("a stale copy", "welcome", local, dry, utils.StatusSkipped)
+	_, _, err = pushOne(client, "staging", "welcome", edited, dry)
+	var ce *clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.CodeAPIConflict {
+		t.Fatalf("changed on both sides: got %v, want a conflict", err)
+	}
+
+	if api.pushCount() != 0 {
+		t.Fatalf("a dry run sent %d push(es)", api.pushCount())
+	}
+	if now, _ := st.Get("staging", "welcome"); now != recorded {
+		t.Fatalf("a dry run changed the state entry: %+v, was %+v", now, recorded)
+	}
+}

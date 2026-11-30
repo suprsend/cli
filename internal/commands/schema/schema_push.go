@@ -24,11 +24,11 @@ var schemaPushCmd = &cobra.Command{
   # Push an inline JSON Schema instead of reading payload_schema.json
   suprsend schema push order-placed --json '{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}'
 
-  # Dry run: check the local files and compile each JSON Schema, without calling the API
+  # Dry run: check the local files and see which schemas differ from the workspace
   suprsend schema push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-draft":   "Push writes to the **draft** state. Run `suprsend schema commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
-		"skills:tip.b-dryrun":  "`--dry-run` makes no API calls. It reads the local files, compiles each payload schema (`payload_schema.json`, or the `--json` value) locally as JSON Schema (draft 2020-12; root `type` must be `object`), and reports every schema that passes as `would-push` (`would-commit` with `--commit`). It does not compare with the workspace, so a real run may report `unchanged` for the same schemas, and it does not check that the workspace exists. Nothing is validated server-side.",
+		"skills:tip.b-dryrun":  "`--dry-run` first checks the local files as a real push does (each payload schema, `payload_schema.json` or the `--json` value, is compiled locally as JSON Schema draft 2020-12; root `type` must be `object`), then compares each schema with the workspace's draft and sends nothing: `would-create`, `would-update`, `unchanged`, or with `--commit` `would-commit` when there is nothing to send. Nothing is validated server-side. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.",
 		"skills:tip.c-regen":   "After committing a schema change, regenerate types with `suprsend generate-types <language>` so consuming code stays in sync.",
 		"skills:tip.d-commit":  "With `--commit`, a schema that is saved as a draft but not committed (for example an empty JSON Schema) is an error: the command exits non-zero with the API's reason. A schema whose draft already matches live counts as success (nothing to commit).",
 		"skills:tip.f-enabled": "Enabled/disabled is a property of the schema, not a version: it applies on push, without `--commit`. `schema pull` writes `is_enabled` to `schema.json`, and a push sends it back. If the key is missing (or with `--json`, which never sends it), a push leaves the schema's enabled state as it is; a new schema starts enabled. `sync` copies the source workspace's value.",
@@ -64,10 +64,6 @@ var schemaPushCmd = &cobra.Command{
 		}
 
 		mgmntClient := utils.GetSuprSendMgmntClient()
-		dryRunStatus := utils.StatusWouldPush
-		if commit {
-			dryRunStatus = utils.StatusWouldCommit
-		}
 
 		if slug != "" {
 			var schema map[string]any
@@ -96,13 +92,8 @@ var schemaPushCmd = &cobra.Command{
 			}
 
 			report := utils.NewReport("schema push", workspace, dryRun)
-			if dryRun {
-				report.Add("schemas/"+slug, dryRunStatus, "")
-				return report.Finish(nil)
-			}
-
 			spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s...", slug))
-			status, detail, err := pushSchema(mgmntClient, workspace, slug, schema, commit, commitMessage)
+			status, detail, err := pushSchema(mgmntClient, workspace, slug, schema, commit, commitMessage, dryRun)
 			spinner.Stop("")
 			if err != nil {
 				err = clierr.Wrap(err, clierr.CodeAPIInternal, fmt.Sprintf("failed to push schema %s", slug))
@@ -148,13 +139,8 @@ var schemaPushCmd = &cobra.Command{
 				continue
 			}
 
-			if dryRun {
-				report.Add("schemas/"+slug, dryRunStatus, "")
-				continue
-			}
-
 			spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s...", slug))
-			status, detail, err := pushSchema(mgmntClient, workspace, slug, schema, commit, commitMessage)
+			status, detail, err := pushSchema(mgmntClient, workspace, slug, schema, commit, commitMessage, dryRun)
 			spinner.Stop("")
 			if err != nil {
 				report.Fail("schemas/"+slug, err)
@@ -183,7 +169,7 @@ func init() {
 	schemaPushCmd.Flags().String("commit-message", "", "With --commit: message describing the changes being committed")
 	schemaPushCmd.PersistentFlags().StringP("slug", "g", "", "Schema slug to push (omit to push all)")
 	schemaPushCmd.PersistentFlags().StringP("json", "j", "", `Payload JSON Schema as a JSON object, used instead of payload_schema.json (requires a slug, positional or --slug). Must be a valid JSON Schema with root type "object", e.g. '{"type":"object","properties":{"key":{"type":"string"}}}'`)
-	schemaPushCmd.Flags().BoolP("dry-run", "n", false, "Check the local files and list them as would-push, without calling the API (no comparison with the workspace)")
+	schemaPushCmd.Flags().BoolP("dry-run", "n", false, "Compare with the workspace and report what a real push would do, without changing anything (reads only)")
 	schemaPushCmd.Flags().BoolP("force", "F", false, "Skip confirmation prompt when --commit is set")
 	SchemaCmd.AddCommand(schemaPushCmd)
 }

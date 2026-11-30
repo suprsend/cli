@@ -19,7 +19,7 @@ suprsend translation push [flags]
   # Push and commit to live immediately
   suprsend translation push --commit
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which files differ from the workspace's drafts, without changing anything
   suprsend translation push --dry-run
 ```
 
@@ -29,7 +29,7 @@ suprsend translation push [flags]
   -c, --commit                  Promote changes from draft to live after pushing
       --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing translation JSON files (default: ./suprsend/translations)
-  -n, --dry-run                 Parse the local files and list them as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
   -j, --json string             Translations as a JSON object mapping translation file names without the .json extension to their content objects, e.g. '{"candidate.es":{"key":"valor"},"fr":{"key":"valeur"}}' pushes candidate.es.json and fr.json

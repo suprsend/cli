@@ -27,12 +27,12 @@ var eventPushCmd = &cobra.Command{
   # Push an event inline via JSON, linked to the "user-signup" schema
   suprsend event push --json '{"events":[{"name":"user_signed_up","payload_schema":{"schema":"user-signup"}}]}'
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which events differ from the workspace, without changing anything
   suprsend event push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-results": "Push first lists the workspace's events and sends only the ones that are new or differ (by name, description and payload_schema). The API saves the valid events and reports each event separately. Each event is reported on stdout as `created`, `updated`, `unchanged` (not sent) or `failed`; rejected events (for example a `payload_schema` that names a schema or `version_no` that does not exist or is not live in the workspace) are listed by name and the command exits 1; the other events are still saved. With `-o json` the result is one JSON object with `items` and `counts`.",
 		"skills:tip.ab-whole":  "An event is sent as given, not merged with what the workspace has: an event whose `payload_schema` is left out (in `event.json` or `--json`) has its existing schema link **removed**. Include every field you want to keep; `event pull` or `event get` shows the current ones. This differs from `schema push`, where a key left out keeps its value.",
-		"skills:tip.ac-dryrun": "`--dry-run` makes no API calls: every local event is reported `would-push`, including ones a real run would report `unchanged`, and the workspace is not checked.",
+		"skills:tip.ac-dryrun": "`--dry-run` lists the workspace's events, compares, and sends nothing: each event is reported `would-create`, `would-update` or `unchanged`, and the detail says when a real push would remove the event's schema link. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.",
 		"skills:tip.b-names":   "The API stores event names in upper case: `Order_Placed` is saved, triggered and pulled as `ORDER_PLACED`.",
 		"skills:tip.c-rename":  "There is no rename: changing `name` in a pulled `event.json` and pushing creates a **new** event next to the old one, and workflows triggered by the old name keep using it. Push warns when a file's `name` no longer matches its directory.",
 	},
@@ -75,19 +75,29 @@ var eventPushCmd = &cobra.Command{
 			return report.Finish(nil)
 		}
 
-		if dryRun {
-			for i := range eventsArr {
-				report.Add("events/"+EventName(eventsArr, i), utils.StatusWouldPush, "")
-			}
-			return report.Finish(nil)
-		}
-
 		spinner := utils.NewSpinner("Pushing events...")
 		mgmntClient := utils.GetSuprSendMgmntClient()
 		statuses, toSend, unlink, err := planEvents(mgmntClient, workspace, eventsArr)
 		if err != nil {
 			spinner.Stop("")
 			return report.Finish(err)
+		}
+		// A dry run stops after the comparison, which only reads.
+		if dryRun {
+			spinner.Stop("")
+			unlinked := map[string]bool{}
+			for _, name := range unlink {
+				unlinked[name] = true
+			}
+			for i := range eventsArr {
+				detail := ""
+				if obj, _ := eventsArr[i].(map[string]any); unlinked[eventKey(obj)] {
+					detail = "removes its schema link: the event has no payload_schema here"
+				}
+				status, detail := utils.DryRunStatus(statuses[i], detail, false)
+				report.Add("events/"+EventName(eventsArr, i), status, detail)
+			}
+			return report.Finish(nil)
 		}
 		for _, name := range unlink {
 			if err := mgmntClient.DelinkEventSchema(workspace, name); err != nil {
@@ -124,6 +134,6 @@ var eventPushCmd = &cobra.Command{
 func init() {
 	eventPushCmd.Flags().StringP("dir", "d", "", "Directory containing per-event subdirectories (default: ./suprsend/events)")
 	eventPushCmd.Flags().StringP("json", "j", "", `Events payload as a JSON object with an "events" array, e.g. '{"events":[{"name":"user_signed_up","description":"Signup completed","payload_schema":{"schema":"user-signup","version_no":1}}]}'. payload_schema links the event to an existing schema by slug (version_no is optional); it is not an inline JSON Schema`)
-	eventPushCmd.Flags().BoolP("dry-run", "n", false, "Parse the local files and list every event as would-push, without calling the API (no comparison with the workspace)")
+	eventPushCmd.Flags().BoolP("dry-run", "n", false, "Compare with the workspace and report what a real push would do, without changing anything (reads only)")
 	EventCmd.AddCommand(eventPushCmd)
 }

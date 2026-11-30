@@ -184,6 +184,9 @@ type pushOptions struct {
 	// state is the record of earlier pulls and pushes; nil when there is
 	// no directory to keep one in (--json).
 	state *state.File
+	// dryRun makes the same decision from the same reads, and sends and
+	// records nothing.
+	dryRun bool
 }
 
 // pushOne pushes a workflow unless the workspace already has it, or has a
@@ -220,6 +223,10 @@ func pushOne(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string
 		}
 		return utils.StatusUnchanged, pendingNote, nil
 	case state.Unchanged:
+		if opts.dryRun {
+			s, d := utils.DryRunStatus(utils.StatusUnchanged, "", opts.commit)
+			return s, d, nil
+		}
 		opts.state.Set(workspace, slug, state.Entry{Remote: remote, Local: local})
 		if !opts.commit {
 			return utils.StatusUnchanged, "", nil
@@ -231,6 +238,14 @@ func pushOne(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string
 		s, d := utils.PushStatus(status)
 		return s, d, nil
 	default:
+		if opts.dryRun {
+			status := utils.StatusUpdated
+			if action == state.Create {
+				status = utils.StatusCreated
+			}
+			s, d := utils.DryRunStatus(status, "", opts.commit)
+			return s, d, nil
+		}
 		commitStatus, err := client.PushWorkflow(workspace, slug, wf, opts.commit, opts.commitMessage)
 		if err == nil || mgmnt.DraftSaved(err) {
 			recordPushed(client, opts.state, workspace, slug, wf)

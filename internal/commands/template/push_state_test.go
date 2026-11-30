@@ -436,3 +436,45 @@ func TestPushTemplateCommitUnseenMockData(t *testing.T) {
 		t.Fatalf("commit with mock data that matches live: %q, %v", status, err)
 	}
 }
+
+// A dry run reports the parts that differ and sends nothing.
+func TestPushTemplateDryRun(t *testing.T) {
+	api := &fakeTemplateAPI{
+		fields:   map[string]any{"slug": "order-shipped", "name": "Order shipped", "description": "", "tags": []any{}, "enabled_channels": []any{"email", "sms"}},
+		variants: map[string]map[string]any{},
+	}
+	api.store("email/default", map[string]any{"id": "default", "channel": "email", "locale": "en", "content": map[string]any{"text": "Your order shipped"}})
+	api.store("sms/default", map[string]any{"id": "default", "channel": "sms", "locale": "en", "content": map[string]any{"text": "Shipped"}})
+	srv := httptest.NewServer(api.handler(t))
+	defer srv.Close()
+	client := mgmnt.NewClientWithUrls("token", srv.URL+"/", srv.URL+"/", false)
+
+	dir, st := pullFake(t, client, "order-shipped")
+	opts := PushOptions{State: st, DryRun: true}
+
+	status, detail, err := PushTemplate(client, "staging", "order-shipped", dir, opts)
+	if err != nil || status != utils.StatusUnchanged {
+		t.Fatalf("right after pull: got %q (%s), %v; want unchanged", status, detail, err)
+	}
+
+	editVariant(t, dir, "sms/default", "Shipped today")
+	status, detail, err = PushTemplate(client, "staging", "order-shipped", dir, opts)
+	if err != nil || status != utils.StatusWouldUpdate || !strings.Contains(detail, "sms/default") || strings.Contains(detail, "email/default") {
+		t.Fatalf("after an edit: got %q (%s), %v; want would-update naming only sms/default", status, detail, err)
+	}
+
+	// Changed on both sides: a dry run fails the way the real push would.
+	api.dashboardEdit("sms/default", "Shipped by courier")
+	_, _, err = PushTemplate(client, "staging", "order-shipped", dir, opts)
+	var ce *clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.CodeAPIConflict {
+		t.Fatalf("changed on both sides: got %v, want a conflict", err)
+	}
+
+	if got := api.takePushed(); len(got) != 0 {
+		t.Fatalf("a dry run sent %v", got)
+	}
+	if got := api.variants["sms/default"]["content"]; fmt.Sprint(got) != "map[text:Shipped by courier]" {
+		t.Fatalf("a dry run changed the workspace: %v", got)
+	}
+}

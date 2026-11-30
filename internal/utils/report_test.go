@@ -117,3 +117,26 @@ func TestReportQuietKeepsResults(t *testing.T) {
 		t.Errorf("quiet output has the header:\n%s", out)
 	}
 }
+
+func TestDryRunStatus(t *testing.T) {
+	cases := []struct {
+		status, detail string
+		commit         bool
+		want, contains string
+	}{
+		{StatusCreated, "", false, StatusWouldCreate, ""},
+		{StatusUpdated, "sms/default", false, StatusWouldUpdate, "sms/default"},
+		{StatusUpdated, "sms/default", true, StatusWouldUpdate, "then committed to live"},
+		{StatusUnchanged, "", false, StatusUnchanged, ""},
+		{StatusUnchanged, "", true, StatusWouldCommit, "nothing to push"},
+		// An unchanged item with a note is one that is left alone, also by a commit.
+		{StatusUnchanged, "not committed: pending draft", true, StatusUnchanged, "not committed"},
+		{StatusSkipped, "changed in the workspace", true, StatusSkipped, "changed in the workspace"},
+	}
+	for _, c := range cases {
+		got, detail := DryRunStatus(c.status, c.detail, c.commit)
+		if got != c.want || !strings.Contains(detail, c.contains) {
+			t.Errorf("DryRunStatus(%q, %q, %v) = %q, %q; want %q containing %q", c.status, c.detail, c.commit, got, detail, c.want, c.contains)
+		}
+	}
+}

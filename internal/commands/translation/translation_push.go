@@ -25,12 +25,12 @@ var translationPushCmd = &cobra.Command{
   # Push and commit to live immediately
   suprsend translation push --commit
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which files differ from the workspace's drafts, without changing anything
   suprsend translation push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-result": "Push first lists the workspace's draft translation files and sends only the files whose content differs. Each file is reported on stdout as `created`, `updated`, `unchanged` (not sent) or `failed`; with `--commit`, a final `translations` line says `committed` or `unchanged`. With `-o json` the result is one JSON object with `items` and `counts`.",
 		"skills:tip.b-commit": "`--commit` publishes all pending draft translation files in the workspace, including ones someone else drafted. If any file of this push failed, nothing is committed and the command exits non-zero. The confirmation prompt only appears when stdin is a TTY: in non-interactive shells (CI, agents) the commit proceeds without asking, even without `-F`.",
-		"skills:tip.c-dryrun": "`--dry-run` makes no API calls: every local file that parses is reported `would-push`, including ones a real push would report `unchanged`, and the workspace is not checked.",
+		"skills:tip.c-dryrun": "`--dry-run` lists the workspace's draft translation files, compares, and sends nothing: each file is reported `would-create`, `would-update` or `unchanged`, and with `--commit` a final `translations` line says `would-commit`. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
@@ -60,23 +60,24 @@ var translationPushCmd = &cobra.Command{
 			failedErrs = append(failedErrs, err)
 		}
 		// The workspace's draft files, to send only the files that differ.
-		var remote map[string]string
-		if !dryRun {
-			r, err := draftFingerprints(mgmntClient, workspace)
-			if err != nil {
-				return report.Finish(err)
-			}
-			remote = r
+		// A dry run reads them too, and stops before sending.
+		remote, err := draftFingerprints(mgmntClient, workspace)
+		if err != nil {
+			return report.Finish(err)
 		}
 		push := func(fileName string, content map[string]any) {
 			resource := "translations/" + fileName
-			if dryRun {
-				report.Add(resource, utils.StatusWouldPush, "")
-				return
-			}
 			fp, exists := remote[fileName]
 			if exists && fp == state.Fingerprint(content) {
 				report.Add(resource, utils.StatusUnchanged, "")
+				return
+			}
+			if dryRun {
+				status := utils.StatusWouldUpdate
+				if !exists {
+					status = utils.StatusWouldCreate
+				}
+				report.Add(resource, status, "")
 				return
 			}
 			spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s...", fileName))
@@ -178,7 +179,7 @@ func init() {
 	translationPushCmd.Flags().String("commit-message", "", "With --commit: message describing the changes being committed")
 	translationPushCmd.Flags().StringP("dir", "d", "", "Directory containing translation JSON files (default: ./suprsend/translations)")
 	translationPushCmd.Flags().StringP("json", "j", "", `Translations as a JSON object mapping translation file names without the .json extension to their content objects, e.g. '{"candidate.es":{"key":"valor"},"fr":{"key":"valeur"}}' pushes candidate.es.json and fr.json`)
-	translationPushCmd.Flags().BoolP("dry-run", "n", false, "Parse the local files and list them as would-push, without calling the API (no comparison with the workspace)")
+	translationPushCmd.Flags().BoolP("dry-run", "n", false, "Compare with the workspace and report what a real push would do, without changing anything (reads only)")
 	translationPushCmd.Flags().BoolP("force", "F", false, "Skip confirmation prompt when --commit is set")
 	TranslationCmd.AddCommand(translationPushCmd)
 }

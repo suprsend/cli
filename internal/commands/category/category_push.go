@@ -37,9 +37,9 @@ var categoryPushCmd = &cobra.Command{
   suprsend category push --json '{"categories": {...}}'`,
 	Annotations: map[string]string{
 		"skills:tip.a-draft":    "Categories are written to the **draft** state. Run `suprsend category commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
-		"skills:tip.ab-replace": "A push **replaces the whole draft tree**, it does not merge: any category in the workspace that is missing from `categories.json` is removed from the draft, and with `--commit` from live. Start from a fresh `category pull` and edit that file. The result line names what was removed (`removed from the draft, not in the file: ...`); `--dry-run` cannot show it. `--json` is used instead of the files in `--dir`.",
+		"skills:tip.ab-replace": "A push **replaces the whole draft tree**, it does not merge: any category in the workspace that is missing from `categories.json` is removed from the draft, and with `--commit` from live. Start from a fresh `category pull` and edit that file. The result line names what was removed (`removed from the draft, not in the file: ...`), and `--dry-run` names what would be. `--json` is used instead of the files in `--dir`.",
 		"skills:tip.b-live":     "Translations are not drafted: every non-English `translations/<locale>.json` (or `translations` entry in `--json`) is pushed **live immediately**, with or without `--commit`, before the categories are pushed.",
-		"skills:tip.c-dryrun":   "`--dry-run` makes no API calls: it parses `categories.json` (or `--json`), lists the translation files without reading them, and reports counts. A malformed translation file is only caught by a real push. Nothing is validated server-side.",
+		"skills:tip.c-dryrun":   "`--dry-run` compares with the workspace and sends nothing: `preference_categories` is reported `would-create`, `would-update` or `unchanged`, and the detail names the categories a real push would **remove** (`would be removed from the draft, not in the file: ...`). Each translation locale is read, compared and reported `would-create`, `would-update` or `unchanged` too. Run it before every category push. The commit itself is not simulated: a commit the service would refuse (a removed category still used by an active workflow) is only caught by the real run. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.",
 		"skills:tip.d-confirm":  "The `--commit` confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) it proceeds without asking, even without `-F`.",
 		"skills:tip.e-result":   "The result lists each translation locale and then `preference_categories` as `created` or `updated` (saved as draft), `unchanged`, `committed` or `failed`. `unchanged` means nothing was sent: the draft already matches `categories.json` (with `--commit`, the draft already matched live), or the file matches live while the draft has other pending changes, which are then left alone and **not committed** even with `--commit` (the line says so; exit code 0). With `--commit` the push and the commit are one step on the server: if the commit is refused (a removed category is still used by an active workflow), exit code 1 and the draft is left as it was. If the draft changes in the workspace while the push runs, it fails with `api-conflict` and nothing is saved; run it again. The error code is `api-conflict`, or `api-validation-failed` for a refused commit, unless a locale failed in the same run: then it is `api-internal` and the reasons are in `details.failures`. Locales are `created`, `updated` or `unchanged` the same way, followed by a summary; with `-o json` it is one JSON object with `items` and `counts`.",
 	},
@@ -85,14 +85,10 @@ var categoryPushCmd = &cobra.Command{
 					translationStats.SkippedEnglish++
 					report.Add(resource, utils.StatusSkipped, "English is the source of truth and can't be pushed")
 					continue
-				case dryRun:
-					translationStats.Total++
-					report.Add(resource, utils.StatusWouldPush, "")
-					continue
 				}
 				translationStats.Total++
 				spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s.json...", locale))
-				status, detail, err := translation.PushLocale(mgmntClient, workspace, locale, t)
+				status, detail, err := translation.PushLocale(mgmntClient, workspace, locale, t, dryRun)
 				spinner.Stop("")
 				if err != nil {
 					translationStats.Failed++
@@ -146,17 +142,8 @@ var categoryPushCmd = &cobra.Command{
 
 		sectionCount, categoryCount := countSectionsAndCategories(categories)
 		counts := fmt.Sprintf("%d section%s, %d categor%s", sectionCount, pluralS(sectionCount), categoryCount, pluralIes(categoryCount))
-		if dryRun {
-			status := utils.StatusWouldPush
-			if commit {
-				status = utils.StatusWouldCommit
-			}
-			report.Add("preference_categories", status, counts)
-			return report.Finish(nil)
-		}
-
 		spinner := utils.NewSpinner("Pushing categories...")
-		status, detail, err := pushCategories(mgmntClient, workspace, categories, commit, commitMessage)
+		status, detail, err := pushCategories(mgmntClient, workspace, categories, commit, commitMessage, dryRun)
 		spinner.Stop("")
 		if err != nil {
 			report.Fail("preference_categories", err)
@@ -227,7 +214,7 @@ func init() {
 	categoryPushCmd.PersistentFlags().BoolP("commit", "c", false, "Promote changes from draft to live after pushing")
 	categoryPushCmd.PersistentFlags().String("commit-message", "", "With --commit: message describing the changes being committed")
 	categoryPushCmd.Flags().StringP("json", "j", "", `Categories (and optional translations) as a JSON object. Required "categories" key holds the preference category structure. Optional "translations" key maps locale codes to objects with "sections" and "categories" keys, e.g. '{"categories":{"root_categories":[...]},"translations":{"es":{"sections":{"key":{"name":"...","description":"..."}},"categories":{"key":{"name":"...","description":"..."}}}}}'`)
-	categoryPushCmd.Flags().BoolP("dry-run", "n", false, "Parse categories.json and list the translation files, without calling the API (removed categories are not shown)")
+	categoryPushCmd.Flags().BoolP("dry-run", "n", false, "Compare with the workspace and report what a real push would do, including the categories it would remove, without changing anything (reads only)")
 	categoryPushCmd.Flags().BoolP("force", "F", false, "Skip confirmation prompt when --commit is set")
 	CategoryCmd.AddCommand(categoryPushCmd)
 }

@@ -22,11 +22,11 @@ var workflowPushCmd = &cobra.Command{
   # Push a single workflow and commit to live immediately
   suprsend workflow push welcome --commit
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which workflows differ from the workspace, without changing anything
   suprsend workflow push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-draft":   "Push writes to the **draft** state. Run `suprsend workflow commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
-		"skills:tip.b-dryrun":  "`--dry-run` makes no API calls: it only reads and parses the local files (or `--json`) and reports every workflow that parses as `would-push` (`would-commit` with `--commit`). It does not compare with the workspace, so a real run may report `unchanged`, `skipped` or a conflict for the same workflows, and it does not check that the workspace exists. Nothing is validated server-side.",
+		"skills:tip.b-dryrun":  "`--dry-run` makes the same reads and the same decision as a real push, and sends nothing: each workflow is reported `would-create`, `would-update`, `unchanged`, `skipped`, or `failed` for a conflict (exit code 1, as in a real run). With `--commit`, a workflow that would be sent says `then committed to live`, and one with nothing to send is `would-commit` (a real run commits its draft if that differs from live). Use it as a review gate before a push. Nothing is validated server-side, so an invalid workflow is only caught by the real push. It needs a working token and an existing workspace, since it reads from the API; it writes nothing, there or in `.suprsend-state.json`.",
 		"skills:tip.c-commit":  "With `--commit`, a workflow that is saved as a draft but not committed is an error. Pushing one workflow (`workflow push <slug> --commit`) exits 1 for an invalid workflow (code `api-validation-failed`, with the validation errors in the message) and for any other commit failure. Pushing all workflows exits 1 if any of them fails (2 if every failure was a missing or unparseable local file): the error's code is then `api-internal` (or `file-parse-failed`) whatever the reasons, and each failed workflow's own reason is in the message and in `details.failures`. The other workflows are still pushed. A workflow whose draft already matches live counts as success (nothing to commit).",
 		"skills:tip.d-force":   "`-F/--force` only skips the confirmation prompt for `--commit`; it does not change what is committed. The prompt only appears when stdin is a TTY, so in non-interactive shells (CI, agents) `--commit` proceeds without asking even without `-F`.",
 		"skills:tip.e-result":  "Each workflow is reported on stdout as `created` or `updated` (saved as draft), `unchanged` (the workspace's draft already matches the file, so nothing was sent; with `--commit`, the draft already matched live), `skipped` (see the state tip), `committed` or `failed`, followed by a summary; with `-o json` the result is one JSON object with `items` and `counts`.",
@@ -44,7 +44,7 @@ var workflowPushCmd = &cobra.Command{
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
 		force, _ := cmd.Flags().GetBool("force")
 		overwrite, _ := cmd.Flags().GetBool("overwrite")
-		opts := pushOptions{commit: commit, commitMessage: commitMessage, overwrite: overwrite}
+		opts := pushOptions{commit: commit, commitMessage: commitMessage, overwrite: overwrite, dryRun: dryRun}
 
 		if jsonPayload != "" && slug == "" {
 			return clierr.New("--json requires --slug to be specified", clierr.CodeInvalidUsage)
@@ -64,10 +64,6 @@ var workflowPushCmd = &cobra.Command{
 		}
 
 		mgmntClient := utils.GetSuprSendMgmntClient()
-		dryRunStatus := utils.StatusWouldPush
-		if commit {
-			dryRunStatus = utils.StatusWouldCommit
-		}
 
 		if slug != "" {
 			var workflow map[string]any
@@ -103,11 +99,6 @@ var workflowPushCmd = &cobra.Command{
 			}
 
 			report := utils.NewReport("workflow push", workspace, dryRun)
-			if dryRun {
-				report.Add("workflows/"+slug, dryRunStatus, "")
-				return report.Finish(nil)
-			}
-
 			spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s...", slug))
 			status, detail, err := pushOne(mgmntClient, workspace, slug, workflow, opts)
 			spinner.Stop("")
@@ -138,13 +129,11 @@ var workflowPushCmd = &cobra.Command{
 			return clierr.Wrap(err, clierr.CodeFileNotFound, "")
 		}
 
-		if !dryRun {
-			st, err := utils.LoadState(path)
-			if err != nil {
-				return err
-			}
-			opts.state = st
+		st, err := utils.LoadState(path)
+		if err != nil {
+			return err
 		}
+		opts.state = st
 
 		report := utils.NewReport("workflow push", workspace, dryRun)
 		var failures []string
@@ -179,11 +168,6 @@ var workflowPushCmd = &cobra.Command{
 				workflow["slug"] = slug
 			}
 
-			if dryRun {
-				report.Add("workflows/"+slug, dryRunStatus, "")
-				continue
-			}
-
 			spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s...", slug))
 			status, detail, err := pushOne(mgmntClient, workspace, slug, workflow, opts)
 			spinner.Stop("")
@@ -213,7 +197,7 @@ func init() {
 	workflowPushCmd.PersistentFlags().String("commit-message", "", "With --commit: message describing the changes being committed")
 	workflowPushCmd.PersistentFlags().StringP("slug", "g", "", "Workflow slug to push (omit to push all)")
 	workflowPushCmd.PersistentFlags().StringP("json", "j", "", `Workflow definition as a JSON object, in the shape of a pulled workflow.json, e.g. '{"name":"My Workflow","tree":{"nodes":[...]}}' (requires a slug, positional or --slug). No state-file check is made: it replaces the draft`)
-	workflowPushCmd.PersistentFlags().BoolP("dry-run", "n", false, "Parse the local files and list them as would-push, without calling the API (no comparison with the workspace)")
+	workflowPushCmd.PersistentFlags().BoolP("dry-run", "n", false, "Compare with the workspace and report what a real push would do, without changing anything (reads only)")
 	workflowPushCmd.PersistentFlags().BoolP("force", "F", false, "Skip confirmation prompt when --commit is set")
 	workflowPushCmd.PersistentFlags().Bool("overwrite", false, "Push your copy even when the workspace's version changed since the last pull or push, replacing that change")
 	WorkflowCmd.AddCommand(workflowPushCmd)

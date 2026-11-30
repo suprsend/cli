@@ -63,7 +63,10 @@ func stringOf(v any) string {
 // pushSchema pushes a schema unless the workspace's draft already matches
 // it, and returns its report status and detail: created, updated,
 // unchanged, or with commit committed/unchanged.
-func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload map[string]any, commit bool, commitMessage string) (string, string, error) {
+//
+// With dryRun it makes the same reads and the same decision and sends
+// nothing: would-create, would-update, unchanged or would-commit.
+func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload map[string]any, commit bool, commitMessage string, dryRun bool) (string, string, error) {
 	remote, err := client.GetSchemaBySlug(workspace, slug, "draft")
 	exists := true
 	switch {
@@ -73,6 +76,10 @@ func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload ma
 		return "", "", clierr.Wrap(err, clierr.CodeAPIInternal, "")
 	}
 	if exists && remote != nil && sameAs(payload, *remote) {
+		if dryRun {
+			s, d := utils.DryRunStatus(utils.StatusUnchanged, "", commit)
+			return s, d, nil
+		}
 		if !commit {
 			return utils.StatusUnchanged, "", nil
 		}
@@ -92,6 +99,14 @@ func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload ma
 			note = "not committed: " + note
 		}
 		return utils.StatusUnchanged, note, nil
+	}
+	if dryRun {
+		status := utils.StatusUpdated
+		if !exists {
+			status = utils.StatusCreated
+		}
+		s, d := utils.DryRunStatus(status, "", commit)
+		return s, d, nil
 	}
 	commitStatus, err := client.PushSchema(workspace, slug, payload, commit, commitMessage)
 	if err != nil {

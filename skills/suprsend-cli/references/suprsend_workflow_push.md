@@ -17,14 +17,14 @@ suprsend workflow push [<slug>] [flags]
   # Push a single workflow and commit to live immediately
   suprsend workflow push welcome --commit
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which workflows differ from the workspace, without changing anything
   suprsend workflow push --dry-run
 ```
 
 ### Tips
 
 - Push writes to the **draft** state. Run `suprsend workflow commit` to promote draft → live, or pass `--commit` to push + commit in one step.
-- `--dry-run` makes no API calls: it only reads and parses the local files (or `--json`) and reports every workflow that parses as `would-push` (`would-commit` with `--commit`). It does not compare with the workspace, so a real run may report `unchanged`, `skipped` or a conflict for the same workflows, and it does not check that the workspace exists. Nothing is validated server-side.
+- `--dry-run` makes the same reads and the same decision as a real push, and sends nothing: each workflow is reported `would-create`, `would-update`, `unchanged`, `skipped`, or `failed` for a conflict (exit code 1, as in a real run). With `--commit`, a workflow that would be sent says `then committed to live`, and one with nothing to send is `would-commit` (a real run commits its draft if that differs from live). Use it as a review gate before a push. Nothing is validated server-side, so an invalid workflow is only caught by the real push. It needs a working token and an existing workspace, since it reads from the API; it writes nothing, there or in `.suprsend-state.json`.
 - With `--commit`, a workflow that is saved as a draft but not committed is an error. Pushing one workflow (`workflow push <slug> --commit`) exits 1 for an invalid workflow (code `api-validation-failed`, with the validation errors in the message) and for any other commit failure. Pushing all workflows exits 1 if any of them fails (2 if every failure was a missing or unparseable local file): the error's code is then `api-internal` (or `file-parse-failed`) whatever the reasons, and each failed workflow's own reason is in the message and in `details.failures`. The other workflows are still pushed. A workflow whose draft already matches live counts as success (nothing to commit).
 - `-F/--force` only skips the confirmation prompt for `--commit`; it does not change what is committed. The prompt only appears when stdin is a TTY, so in non-interactive shells (CI, agents) `--commit` proceeds without asking even without `-F`.
 - Each workflow is reported on stdout as `created` or `updated` (saved as draft), `unchanged` (the workspace's draft already matches the file, so nothing was sent; with `--commit`, the draft already matched live), `skipped` (see the state tip), `committed` or `failed`, followed by a summary; with `-o json` the result is one JSON object with `items` and `counts`.
@@ -37,7 +37,7 @@ suprsend workflow push [<slug>] [flags]
   -c, --commit                  Promote changes from draft to live after pushing
       --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing workflow subdirectories (default: ./suprsend/workflows)
-  -n, --dry-run                 Parse the local files and list them as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
   -j, --json string             Workflow definition as a JSON object, in the shape of a pulled workflow.json, e.g. '{"name":"My Workflow","tree":{"nodes":[...]}}' (requires a slug, positional or --slug). No state-file check is made: it replaces the draft

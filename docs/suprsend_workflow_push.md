@@ -19,7 +19,7 @@ suprsend workflow push [<slug>] [flags]
   # Push a single workflow and commit to live immediately
   suprsend workflow push welcome --commit
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which workflows differ from the workspace, without changing anything
   suprsend workflow push --dry-run
 ```
 
@@ -29,7 +29,7 @@ suprsend workflow push [<slug>] [flags]
   -c, --commit                  Promote changes from draft to live after pushing
       --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing workflow subdirectories (default: ./suprsend/workflows)
-  -n, --dry-run                 Parse the local files and list them as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
   -j, --json string             Workflow definition as a JSON object, in the shape of a pulled workflow.json, e.g. '{"name":"My Workflow","tree":{"nodes":[...]}}' (requires a slug, positional or --slug). No state-file check is made: it replaces the draft

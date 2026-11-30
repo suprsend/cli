@@ -20,8 +20,10 @@ const (
 	StatusCommitted   = "committed"    // promoted to live
 	StatusUnchanged   = "unchanged"    // nothing to push, or nothing to commit (the draft already matched live)
 	StatusPulled      = "pulled"       // written to a local file
-	StatusWouldPush   = "would-push"   // --dry-run
+	StatusWouldPush   = "would-push"   // --dry-run where nothing is compared (sync)
 	StatusWouldCommit = "would-commit" // --dry-run
+	StatusWouldCreate = "would-create" // --dry-run: differs from the workspace, which doesn't have it
+	StatusWouldUpdate = "would-update" // --dry-run: differs from the workspace's draft
 	StatusEnabled     = "enabled"
 	StatusDisabled    = "disabled"
 	StatusTriggered   = "triggered"
@@ -209,6 +211,36 @@ func (r *Report) summary() string {
 		s += " (dry run: nothing was changed)"
 	}
 	return s
+}
+
+// DryRunStatus turns the status and detail a push decided on into what a
+// dry run reports: would-create / would-update for an item that would be
+// sent, and would-commit for one that wouldn't be but would still be
+// committed. Other statuses (unchanged without a commit, skipped) are what a
+// real run reports too.
+func DryRunStatus(status, detail string, commit bool) (string, string) {
+	join := func(a, b string) string {
+		if a == "" || b == "" {
+			return a + b
+		}
+		return a + "; " + b
+	}
+	switch status {
+	case StatusCreated, StatusUpdated:
+		would := StatusWouldUpdate
+		if status == StatusCreated {
+			would = StatusWouldCreate
+		}
+		if commit {
+			detail = join(detail, "then committed to live")
+		}
+		return would, detail
+	case StatusUnchanged:
+		if commit && detail == "" {
+			return StatusWouldCommit, "nothing to push; the draft is committed if it differs from live"
+		}
+	}
+	return status, detail
 }
 
 // PushStatus maps the commit status of a push (or commit) request to a report

@@ -22,7 +22,7 @@ suprsend schema push [<slug>] [flags]
   # Push an inline JSON Schema instead of reading payload_schema.json
   suprsend schema push order-placed --json '{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}'
 
-  # Dry run: check the local files and compile each JSON Schema, without calling the API
+  # Dry run: check the local files and see which schemas differ from the workspace
   suprsend schema push --dry-run
 ```
 
@@ -32,7 +32,7 @@ suprsend schema push [<slug>] [flags]
   -c, --commit                  Promote changes from draft to live after pushing
       --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing schema files (default: ./suprsend/schemas)
-  -n, --dry-run                 Check the local files and list them as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
   -j, --json string             Payload JSON Schema as a JSON object, used instead of payload_schema.json (requires a slug, positional or --slug). Must be a valid JSON Schema with root type "object", e.g. '{"type":"object","properties":{"key":{"type":"string"}}}'

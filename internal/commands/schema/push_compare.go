@@ -77,7 +77,9 @@ func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload ma
 	}
 	if exists && remote != nil && sameAs(payload, *remote) {
 		if dryRun {
-			s, d := utils.DryRunStatus(utils.StatusUnchanged, "", commit)
+			// The file equals the draft, so the draft is live exactly when
+			// the file equals the live version.
+			s, d := utils.DryRunNothingToSend(commit, commit && matchesLive(client, workspace, slug, payload))
 			return s, d, nil
 		}
 		if !commit {
@@ -148,7 +150,14 @@ func DryRunSync(client *mgmnt.SS_MgmntClient, workspace, slug string, payload ma
 	case err != nil:
 		return "", "", clierr.Wrap(err, clierr.CodeAPIInternal, "")
 	case remote != nil && sameAs(payload, *remote):
-		status = utils.StatusUnchanged
+		s, d := utils.DryRunNothingToSend(true, matchesLive(client, workspace, slug, payload))
+		return s, d, nil
+	}
+	// The source may equal what is live in the destination while the draft
+	// there holds other changes: the push replaces the draft, and the
+	// commit then finds nothing to publish.
+	if status == utils.StatusUpdated && matchesLive(client, workspace, slug, payload) {
+		return utils.StatusWouldUpdate, "replaces the workspace's draft, which has other changes; the schema matches live, so nothing new goes live", nil
 	}
 	s, d := utils.DryRunStatus(status, "", true)
 	return s, d, nil

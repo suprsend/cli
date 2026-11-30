@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/suprsend/cli/internal/config"
+	"github.com/suprsend/cli/mgmnt"
 )
 
 // captureStdout runs f and returns what it wrote to stdout.
@@ -128,7 +129,8 @@ func TestDryRunStatus(t *testing.T) {
 		{StatusUpdated, "sms/default", false, StatusWouldUpdate, "sms/default"},
 		{StatusUpdated, "sms/default", true, StatusWouldUpdate, "then committed to live"},
 		{StatusUnchanged, "", false, StatusUnchanged, ""},
-		{StatusUnchanged, "", true, StatusWouldCommit, "nothing to push"},
+		// Nothing to send is DryRunNothingToSend's business: it passes through.
+		{StatusUnchanged, "", true, StatusUnchanged, ""},
 		// An unchanged item with a note is one that is left alone, also by a commit.
 		{StatusUnchanged, "not committed: pending draft", true, StatusUnchanged, "not committed"},
 		{StatusSkipped, "changed in the workspace", true, StatusSkipped, "changed in the workspace"},
@@ -138,5 +140,29 @@ func TestDryRunStatus(t *testing.T) {
 		if got != c.want || !strings.Contains(detail, c.contains) {
 			t.Errorf("DryRunStatus(%q, %q, %v) = %q, %q; want %q containing %q", c.status, c.detail, c.commit, got, detail, c.want, c.contains)
 		}
+	}
+}
+
+// With nothing to send, a commit publishes the draft unless it already is
+// the live version, which the real run reports as unchanged.
+func TestDryRunNothingToSend(t *testing.T) {
+	cases := []struct {
+		commit, draftIsLive bool
+		want, contains      string
+	}{
+		{false, false, StatusUnchanged, ""},
+		{false, true, StatusUnchanged, ""},
+		{true, true, StatusUnchanged, "no changes to commit"},
+		{true, false, StatusWouldCommit, "differs from live"},
+	}
+	for _, c := range cases {
+		got, detail := DryRunNothingToSend(c.commit, c.draftIsLive)
+		if got != c.want || !strings.Contains(detail, c.contains) {
+			t.Errorf("DryRunNothingToSend(%v, %v) = %q, %q; want %q containing %q", c.commit, c.draftIsLive, got, detail, c.want, c.contains)
+		}
+	}
+	// The detail is the real run's, so the two read the same.
+	if _, real := PushStatus(mgmnt.NoChanges); real != "no changes to commit" {
+		t.Errorf("the real run's detail changed to %q; keep DryRunNothingToSend in step", real)
 	}
 }

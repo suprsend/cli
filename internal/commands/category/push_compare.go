@@ -27,7 +27,13 @@ func pushCategories(client *mgmnt.SS_MgmntClient, workspace string, categories *
 	}
 	if exists && remote != nil && treeFingerprint(remote.RootCategories) == treeFingerprint(categories.RootCategories) {
 		if dryRun {
-			s, d := utils.DryRunStatus(utils.StatusUnchanged, "", commit)
+			same := false
+			if commit {
+				if live, err := client.ListCategories(workspace, "live"); err == nil && live != nil {
+					same = treeFingerprint(live.RootCategories) == treeFingerprint(categories.RootCategories)
+				}
+			}
+			s, d := utils.DryRunNothingToSend(commit, same)
 			return s, d, nil
 		}
 		if !commit {

@@ -35,6 +35,55 @@ var variantIgnore = []string{
 	"updated_at", "vendor_approvals",
 }
 
+// withVariantDefaults returns the variant with the defaults the API fills in
+// when it saves one, so a variant that predates a field compares equal to
+// its re-saved copy. An email variant's content.headers is one: absent in
+// variants saved before the field existed, [] once saved again, as happens
+// to every variant a sync copies to another workspace. v is not modified.
+func withVariantDefaults(v map[string]any) map[string]any {
+	if ch, _ := v["channel"].(string); ch != "email" {
+		return v
+	}
+	content, ok := v["content"].(map[string]any)
+	if !ok || content["headers"] != nil {
+		return v
+	}
+	filled := make(map[string]any, len(content)+1)
+	for k, val := range content {
+		filled[k] = val
+	}
+	filled["headers"] = []any{}
+	out := make(map[string]any, len(v))
+	for k, val := range v {
+		out[k] = val
+	}
+	out["content"] = filled
+	return out
+}
+
+// draftIsLive reports whether the workspace's draft of slug, whose parts are
+// draft, has the same content as its live version, so that a commit would
+// publish nothing. The versions' own hashes can't answer that: the API only
+// refreshes the draft's hash when it revalidates the variants, as a commit
+// does, so a changed draft can still carry the live hash.
+func draftIsLive(client *mgmnt.SS_MgmntClient, workspace, slug string, draft templateParts) (bool, error) {
+	version, exists, err := fetchVersion(client, workspace, slug, "live")
+	if err != nil || !exists {
+		return false, err
+	}
+	live := remoteParts(version)
+	if len(live) != len(draft) {
+		return false, nil
+	}
+	for key, part := range draft {
+		other, ok := live[key]
+		if !ok || partFingerprint(key, part) != partFingerprint(key, other) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // templateParts maps part keys to their values.
 type templateParts map[string]any
 
@@ -96,7 +145,7 @@ func partFingerprint(key string, v any) string {
 		return state.Fingerprint(picked)
 	case strings.HasPrefix(key, variantPrefix):
 		m, _ := v.(map[string]any)
-		return state.Fingerprint(m, variantIgnore...)
+		return state.Fingerprint(withVariantDefaults(m), variantIgnore...)
 	}
 	return state.Fingerprint(v)
 }
@@ -147,22 +196,27 @@ func (p plan) keys(a state.Action) []string {
 // error: a part that couldn't be read would look deleted in the workspace.
 // A 404 for mock data or variant order means the template has none.
 func fetchDraft(client *mgmnt.SS_MgmntClient, workspace, slug string) (TemplateResult, bool, error) {
-	tmpl, err := client.GetTemplate(workspace, slug, "draft")
+	return fetchVersion(client, workspace, slug, "draft")
+}
+
+// fetchVersion is fetchDraft for either version: mode is "draft" or "live".
+func fetchVersion(client *mgmnt.SS_MgmntClient, workspace, slug, mode string) (TemplateResult, bool, error) {
+	tmpl, err := client.GetTemplate(workspace, slug, mode)
 	if isNotFound(err) {
 		return TemplateResult{}, false, nil
 	}
 	if err != nil {
 		return TemplateResult{}, false, clierr.Wrap(err, clierr.CodeAPIInternal, fmt.Sprintf("couldn't fetch template %s", slug))
 	}
-	variants, err := client.GetTemplateVariants(workspace, slug, "draft")
+	variants, err := client.GetTemplateVariants(workspace, slug, mode)
 	if err != nil {
 		return TemplateResult{}, false, clierr.Wrap(err, clierr.CodeAPIInternal, fmt.Sprintf("couldn't fetch variants for template %s", slug))
 	}
-	mockData, err := client.GetTemplateMockData(workspace, slug, "draft")
+	mockData, err := client.GetTemplateMockData(workspace, slug, mode)
 	if err != nil {
 		return TemplateResult{}, false, clierr.Wrap(err, clierr.CodeAPIInternal, fmt.Sprintf("couldn't fetch mock data for template %s", slug))
 	}
-	variantOrder, err := client.GetVariantOrder(workspace, slug, "draft")
+	variantOrder, err := client.GetVariantOrder(workspace, slug, mode)
 	if isNotFound(err) {
 		variantOrder, err = nil, nil
 	}

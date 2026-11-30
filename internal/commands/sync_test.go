@@ -50,10 +50,11 @@ func TestDryRunDirCopiesTheSyncDirectory(t *testing.T) {
 	}
 }
 
-// Symbolic links in the sync directory are copied as what they point at. A
-// link kept as a link would lead back into the original directory, and the
-// dry run's pull would overwrite the real file through it.
-func TestDryRunDirFollowsSymlinks(t *testing.T) {
+// The copy holds what a real sync reads, and nothing in it leads back to
+// the original directory: a link to a file becomes that file, a link to a
+// directory is left out (the readers don't treat it as a directory), and
+// hidden entries are skipped, dangling editor lock files included.
+func TestDryRunDirCopiesWhatASyncReads(t *testing.T) {
 	outside := t.TempDir()
 	realFile := filepath.Join(outside, "workflow.json")
 	if err := os.WriteFile(realFile, []byte("original"), 0o644); err != nil {
@@ -68,61 +69,68 @@ func TestDryRunDirFollowsSymlinks(t *testing.T) {
 	}
 
 	src := t.TempDir()
-	abs := filepath.Join(src, "workflows", "abs")
-	if err := os.MkdirAll(abs, 0o755); err != nil {
+	workflows := filepath.Join(src, "workflows")
+	slug := filepath.Join(workflows, "linked-file")
+	if err := os.MkdirAll(slug, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// A file linked by absolute path, and a slug directory linked by a relative one.
-	if err := os.Symlink(realFile, filepath.Join(abs, "workflow.json")); err != nil {
+	if err := os.Symlink(realFile, filepath.Join(slug, "workflow.json")); err != nil {
 		t.Skipf("symlinks not available: %v", err)
 	}
-	rel, err := filepath.Rel(filepath.Join(src, "workflows"), realDir)
-	if err != nil {
-		t.Fatal(err)
+	// A slug directory that is a link, a loop back to the parent, a
+	// dangling lock file as Emacs leaves it, and a hidden directory.
+	for name, target := range map[string]string{
+		filepath.Join(workflows, "linked-dir"):     realDir,
+		filepath.Join(slug, "loop"):                workflows,
+		filepath.Join(slug, ".#workflow.json"):     "nobody@nowhere.1234",
+		filepath.Join(slug, "dangling-not-hidden"): filepath.Join(outside, "gone"),
+	} {
+		if err := os.Symlink(target, name); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.Symlink(rel, filepath.Join(src, "workflows", "rel")); err != nil {
+	if err := os.MkdirAll(filepath.Join(workflows, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	scratch, err := dryRunDir(src, []string{"workflow"})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the copy failed: %v", err)
 	}
 	defer os.RemoveAll(scratch)
 
-	for _, name := range []string{"abs", "rel"} {
-		copied := filepath.Join(scratch, "workflows", name, "workflow.json")
-		info, err := os.Lstat(copied)
-		if err != nil || !info.Mode().IsRegular() {
-			t.Fatalf("%s: the copy is not a regular file: %v, %v", name, info, err)
-		}
-		if err := os.WriteFile(copied, []byte("from the source workspace"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	copied := filepath.Join(scratch, "workflows", "linked-file", "workflow.json")
+	info, err := os.Lstat(copied)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("the linked file was not copied as a regular file: %v, %v", info, err)
+	}
+	if err := os.WriteFile(copied, []byte("from the source workspace"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(realFile); string(data) != "original" {
 		t.Errorf("the linked file was overwritten: %q", data)
 	}
-	if data, _ := os.ReadFile(filepath.Join(realDir, "workflow.json")); string(data) != "shared" {
-		t.Errorf("the file in the linked directory was overwritten: %q", data)
+	for _, name := range []string{"linked-dir", ".git", filepath.Join("linked-file", "loop"), filepath.Join("linked-file", ".#workflow.json"), filepath.Join("linked-file", "dangling-not-hidden")} {
+		if _, err := os.Lstat(filepath.Join(scratch, "workflows", name)); !os.IsNotExist(err) {
+			t.Errorf("%s was copied; a real sync never reads it", name)
+		}
 	}
-}
-
-// A link that points back at a directory being copied is an error, not an
-// endless copy.
-func TestDryRunDirStopsOnALinkLoop(t *testing.T) {
-	src := t.TempDir()
-	dir := filepath.Join(src, "workflows", "a")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
+	// What the sync reader sees is the same in the original and the copy.
+	list := func(dir string) string {
+		entries, err := utils.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range entries {
+			if e.IsDir() {
+				names = append(names, e.Name())
+			}
+		}
+		return strings.Join(names, ",")
 	}
-	if err := os.Symlink(filepath.Join(src, "workflows"), filepath.Join(dir, "loop")); err != nil {
-		t.Skipf("symlinks not available: %v", err)
-	}
-	scratch, err := dryRunDir(src, []string{"workflow"})
-	if err == nil {
-		os.RemoveAll(scratch)
-		t.Fatal("no error for a link loop")
+	if a, b := list(workflows), list(filepath.Join(scratch, "workflows")); a != b {
+		t.Errorf("a sync reads directories %q, the copy has %q", a, b)
 	}
 }
 
@@ -177,6 +185,9 @@ func TestDryRunLeavesAnOldStateFileAlone(t *testing.T) {
 	t.Setenv("SUPRSEND_MGMNT_URL", srv.URL+"/")
 	t.Setenv("SUPRSEND_PROFILE", "")
 	t.Setenv("SUPRSEND_REQUIRE_WORKSPACE", "")
+	// Not -w: cobra keeps a flag's value and its "changed" mark for the
+	// tests that run after this one.
+	t.Setenv("SUPRSEND_WORKSPACE", "staging")
 	// The API client is created once per process: drop the one an earlier
 	// test may have left, so this run talks to the fake server.
 	previous := utils.SDKInstance
@@ -199,7 +210,7 @@ func TestDryRunLeavesAnOldStateFileAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runCaptured(t, "workflow", "push", "--dry-run", "--dir", dir, "-w", "staging", "--config", "")
+	out, err := runCaptured(t, "workflow", "push", "--dry-run", "--dir", dir, "--config", "")
 	if err != nil || !strings.Contains(out, "would-create") {
 		t.Fatalf("dry run: %v\n%s", err, out)
 	}

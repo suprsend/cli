@@ -124,7 +124,19 @@ func PushTemplate(mgmntClient *mgmnt.SS_MgmntClient, workspace, slug, templateDi
 	if opts.DryRun {
 		sends := append(plan.keys(state.Create), plan.keys(state.Update)...)
 		status, detail := pushStatus(plan, sends, skipped, exists, false)
-		status, detail = utils.DryRunStatus(status, detail, opts.Commit)
+		if status == utils.StatusUnchanged && detail == "" {
+			// Nothing to send. A commit still publishes the draft, unless
+			// it already equals the live version.
+			same := false
+			if opts.Commit && len(unseen) == 0 {
+				if same, err = draftIsLive(mgmntClient, workspace, slug, remote); err != nil {
+					return "", "", err
+				}
+			}
+			status, detail = utils.DryRunNothingToSend(opts.Commit, same)
+		} else {
+			status, detail = utils.DryRunStatus(status, detail, opts.Commit)
+		}
 		// A commit publishes the whole draft. With parts in it that the
 		// files don't have, there is something to commit even when nothing
 		// is sent, and the real run reports committed.
@@ -327,7 +339,7 @@ var templatePushCmd = &cobra.Command{
   suprsend template push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-draft":   "Push writes to the **draft** state. Run `suprsend template commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
-		"skills:tip.b-dryrun":  "`--dry-run` makes the same reads and the same decision as a real push, and sends nothing: each template is reported `would-create`, `would-update` (the detail names the parts that differ, such as `email/default` or `mock data`), `unchanged`, `skipped`, or `failed` for a conflict or a refused `--commit` (exit code 1, as in a real run). With `--commit`, a template that would be sent says `then committed to live`, and one with nothing to send is `would-commit`. Use it as a review gate before a push. Variants are not validated server-side, so an invalid one is only caught by the real commit. It needs a working token and an existing workspace, since it reads from the API; it writes nothing, there or in `.suprsend-state.json`.",
+		"skills:tip.b-dryrun":  "`--dry-run` makes the same reads and the same decision as a real push, and sends nothing: each template is reported `would-create`, `would-update` (the detail names the parts that differ, such as `email/default` or `mock data`), `unchanged`, `skipped`, or `failed` for a conflict or a refused `--commit` (exit code 1, as in a real run). With `--commit`, a template that would be sent says `then committed to live`, and one with nothing to send is `would-commit` when its draft differs from live, and `unchanged` (`no changes to commit`) when the draft is already live, as in a real run. Use it as a review gate before a push. Variants are not validated server-side, so an invalid one is only caught by the real commit. It needs a working token and an existing workspace, since it reads from the API; it writes nothing, there or in `.suprsend-state.json`.",
 		"skills:tip.c-invalid": "With `--commit`, all changed variants are committed together, and one invalid variant fails the commit. `--skip-invalid` runs a pre-commit validation and commits only the variants that pass; the skipped ones are listed in the result. If every changed variant fails, nothing is committed and push exits non-zero; if nothing changed, the template is reported as `unchanged`.",
 		"skills:tip.d-confirm": "The `--commit` confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) it proceeds without asking; `-F/--force` skips it on a TTY too.",
 		"skills:tip.e-result":  "Each template is reported on stdout as `created`, `updated` (the detail names the parts sent, such as `email/default` or `mock data`), `unchanged` (nothing differed from the workspace's draft, so nothing was sent; with `--commit`, either the draft already matched live, or the detail starts `not committed:` and nothing went live, see the state tip), `skipped` (see the state tip), `committed` or `failed`, followed by a summary; with `-o json` the result is one JSON object with `items` and `counts`.",

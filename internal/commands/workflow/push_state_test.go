@@ -26,6 +26,9 @@ type fakeAPI struct {
 	saves  int
 	// lastBody is the body of the latest push, as sent.
 	lastBody map[string]any
+	// live holds the live versions by slug. Nil means every draft is also
+	// what is live.
+	live map[string]map[string]any
 }
 
 func (f *fakeAPI) handler(t *testing.T) http.HandlerFunc {
@@ -43,6 +46,9 @@ func (f *fakeAPI) handler(t *testing.T) http.HandlerFunc {
 		switch r.Method {
 		case http.MethodGet:
 			wf, ok := f.drafts[slug]
+			if r.URL.Query().Get("mode") == "live" && f.live != nil {
+				wf, ok = f.live[slug]
+			}
 			if !ok {
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = w.Write([]byte(`{"code":404,"message":"workflow not found"}`))
@@ -394,8 +400,29 @@ func TestDryRunComparesAndSendsNothing(t *testing.T) {
 			t.Fatalf("%s: got %q, %v; want %q", step, status, err, want)
 		}
 	}
+	dryCommit := pushOptions{state: st, dryRun: true, commit: true}
 	check("right after pull", "welcome", local, dry, utils.StatusUnchanged)
-	check("right after pull, with commit", "welcome", local, pushOptions{state: st, dryRun: true, commit: true}, utils.StatusWouldCommit)
+	// The draft is what is live: the real run's commit finds no changes.
+	check("right after pull, with commit, draft is live", "welcome", local, dryCommit, utils.StatusUnchanged)
+	if status, _, err := pushOne(client, "staging", "welcome", local, pushOptions{state: st, commit: true}); err != nil || status != utils.StatusUnchanged {
+		t.Fatalf("the real run in that state: %q, %v; want unchanged", status, err)
+	}
+	// The live version is older than the draft: a commit would publish it.
+	older := copyMap(api.drafts["welcome"])
+	older["name"], older["hash"] = "Welcome (old)", "h-live"
+	api.mu.Lock()
+	api.live = map[string]map[string]any{"welcome": older}
+	api.mu.Unlock()
+	check("with commit, draft differs from live", "welcome", local, dryCommit, utils.StatusWouldCommit)
+	// A file that equals live while the draft differs: only the draft changes.
+	liveCopy := copyMap(older)
+	status, detail, err := pushOne(client, "staging", "welcome", liveCopy, pushOptions{dryRun: true, commit: true, overwrite: true})
+	if err != nil || status != utils.StatusWouldUpdate || !strings.Contains(detail, "nothing new goes live") {
+		t.Fatalf("a file that matches live over a different draft: %q (%s), %v", status, detail, err)
+	}
+	api.mu.Lock()
+	api.live = nil
+	api.mu.Unlock()
 	check("a workflow the workspace doesn't have", "brand-new", copyMap(local), dry, utils.StatusWouldCreate)
 
 	edited := copyMap(local)

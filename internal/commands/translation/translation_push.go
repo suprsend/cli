@@ -30,7 +30,7 @@ var translationPushCmd = &cobra.Command{
 	Annotations: map[string]string{
 		"skills:tip.a-result": "Push first lists the workspace's draft translation files and sends only the files whose content differs. Each file is reported on stdout as `created`, `updated`, `unchanged` (not sent) or `failed`; with `--commit`, a final `translations` line says `committed` or `unchanged`. With `-o json` the result is one JSON object with `items` and `counts`.",
 		"skills:tip.b-commit": "`--commit` publishes all pending draft translation files in the workspace, including ones someone else drafted. If any file of this push failed, nothing is committed and the command exits non-zero. The confirmation prompt only appears when stdin is a TTY: in non-interactive shells (CI, agents) the commit proceeds without asking, even without `-F`.",
-		"skills:tip.c-dryrun": "`--dry-run` lists the workspace's draft translation files, compares, and sends nothing: each file is reported `would-create`, `would-update` or `unchanged`, and with `--commit` a final `translations` line says `would-commit`. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.",
+		"skills:tip.c-dryrun": "`--dry-run` lists the workspace's draft translation files, compares, and sends nothing: each file is reported `would-create`, `would-update` or `unchanged`, and with `--commit` a final `translations` line says `would-commit`, or `unchanged` when no file would be sent and the drafts are already live. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
@@ -65,6 +65,7 @@ var translationPushCmd = &cobra.Command{
 		if err != nil {
 			return report.Finish(err)
 		}
+		wouldSend := 0 // files a dry run found to differ
 		push := func(fileName string, content map[string]any) {
 			resource := "translations/" + fileName
 			fp, exists := remote[fileName]
@@ -73,6 +74,7 @@ var translationPushCmd = &cobra.Command{
 				return
 			}
 			if dryRun {
+				wouldSend++
 				status := utils.StatusWouldUpdate
 				if !exists {
 					status = utils.StatusWouldCreate
@@ -135,7 +137,11 @@ var translationPushCmd = &cobra.Command{
 		if dryRun {
 			// As in a real run, nothing is committed when a file failed.
 			if commit && len(failures) == 0 {
-				report.Add("translations", utils.StatusWouldCommit, "every draft translation file in the workspace")
+				status, detail := utils.StatusWouldCommit, "every draft translation file in the workspace"
+				if wouldSend == 0 && draftIsLive(mgmntClient, workspace, remote) {
+					status, detail = utils.DryRunNothingToSend(true, true)
+				}
+				report.Add("translations", status, detail)
 			}
 			if len(failures) > 0 {
 				return report.Finish(clierr.Failures(fmt.Sprintf("%d translation(s) failed local checks", len(failures)), failures, clierr.CodeFileParseFailed))
@@ -184,10 +190,30 @@ func init() {
 	TranslationCmd.AddCommand(translationPushCmd)
 }
 
+// draftIsLive reports whether the workspace's draft translation files, whose
+// fingerprints are draft, are the same as the live ones: a commit then finds
+// nothing to publish. A failed read counts as no.
+func draftIsLive(client *mgmnt.SS_MgmntClient, workspace string, draft map[string]string) bool {
+	live, err := fingerprints(client, workspace, "live")
+	if err != nil || len(live) != len(draft) {
+		return false
+	}
+	for name, fp := range draft {
+		if live[name] != fp {
+			return false
+		}
+	}
+	return true
+}
+
 // draftFingerprints fingerprints the content of each of the workspace's
 // draft translation files, by file name.
 func draftFingerprints(client *mgmnt.SS_MgmntClient, workspace string) (map[string]string, error) {
-	resp, err := client.GetTranslations(workspace, "draft")
+	return fingerprints(client, workspace, "draft")
+}
+
+func fingerprints(client *mgmnt.SS_MgmntClient, workspace, mode string) (map[string]string, error) {
+	resp, err := client.GetTranslations(workspace, mode)
 	if err != nil {
 		return nil, clierr.Wrap(err, clierr.CodeAPIInternal, "couldn't list the workspace's translations")
 	}
@@ -211,12 +237,15 @@ func draftFingerprints(client *mgmnt.SS_MgmntClient, workspace string) (map[stri
 }
 
 // DryRunSync returns a function that says what sending a translation file
-// to workspace would do: would-create, would-update or unchanged.
-func DryRunSync(client *mgmnt.SS_MgmntClient, workspace string) (func(fileName string, content map[string]any) string, error) {
+// to workspace would do (would-create, would-update or unchanged), and
+// whether the workspace's draft files already equal the live ones, so that
+// a commit with nothing sent would publish nothing.
+func DryRunSync(client *mgmnt.SS_MgmntClient, workspace string) (func(fileName string, content map[string]any) string, bool, error) {
 	remote, err := draftFingerprints(client, workspace)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	same := draftIsLive(client, workspace, remote)
 	return func(fileName string, content map[string]any) string {
 		fp, exists := remote[fileName]
 		switch {
@@ -226,5 +255,5 @@ func DryRunSync(client *mgmnt.SS_MgmntClient, workspace string) (func(fileName s
 			return utils.StatusUnchanged
 		}
 		return utils.StatusWouldUpdate
-	}, nil
+	}, same, nil
 }

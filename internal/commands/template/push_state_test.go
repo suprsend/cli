@@ -519,3 +519,66 @@ func TestPushTemplateDryRunWithUnseenVariant(t *testing.T) {
 		t.Fatalf("real run: %q, %v; want committed", status, err)
 	}
 }
+
+// The API adds "headers": [] to an email variant's content when it saves
+// one. A variant that predates the field must compare equal to its re-saved
+// copy: a sync dry run otherwise reports every such template as would-update
+// when the real run finds no changes.
+func TestEmailHeadersDefaultIsNotADifference(t *testing.T) {
+	old := map[string]any{"id": "default", "channel": "email", "content": map[string]any{"subject": "Hi"}}
+	resaved := map[string]any{"id": "default", "channel": "email", "content": map[string]any{"subject": "Hi", "headers": []any{}}}
+	key := variantPrefix + "email/default"
+	if partFingerprint(key, old) != partFingerprint(key, resaved) {
+		t.Error("a missing content.headers and an empty one compare as different")
+	}
+	if _, has := old["content"].(map[string]any)["headers"]; has {
+		t.Error("the variant was modified")
+	}
+	withHeader := map[string]any{"id": "default", "channel": "email", "content": map[string]any{"subject": "Hi", "headers": []any{map[string]any{"name": "X-A", "value": "1"}}}}
+	if partFingerprint(key, old) == partFingerprint(key, withHeader) {
+		t.Error("a real header compares as no difference")
+	}
+	// Other channels have no such default.
+	sms := map[string]any{"id": "default", "channel": "sms", "content": map[string]any{"text": "Hi"}}
+	smsWith := map[string]any{"id": "default", "channel": "sms", "content": map[string]any{"text": "Hi", "headers": []any{}}}
+	if partFingerprint("variants/sms/default", sms) == partFingerprint("variants/sms/default", smsWith) {
+		t.Error("the email default was applied to an sms variant")
+	}
+}
+
+// With --commit and nothing to send, the preview depends on whether the
+// draft is already what is live: the real run reports unchanged then, and
+// committed otherwise.
+func TestPushTemplateDryRunCommitNothingToSend(t *testing.T) {
+	api := &fakeTemplateAPI{
+		fields:   map[string]any{"slug": "t1", "name": "T1", "description": "", "tags": []any{}, "enabled_channels": []any{"sms"}},
+		variants: map[string]map[string]any{},
+	}
+	api.store("sms/default", map[string]any{"id": "default", "channel": "sms", "content": map[string]any{"text": "hi"}})
+	api.live = map[string]map[string]any{"sms/default": api.variants["sms/default"]}
+	srv := httptest.NewServer(api.handler(t))
+	defer srv.Close()
+	client := mgmnt.NewClientWithUrls("token", srv.URL+"/", srv.URL+"/", false)
+	dir, st := pullFake(t, client, "t1")
+	dry := PushOptions{State: st, Commit: true, DryRun: true}
+
+	status, detail, err := PushTemplate(client, "staging", "t1", dir, dry)
+	if err != nil || status != utils.StatusUnchanged || !strings.Contains(detail, "no changes to commit") {
+		t.Fatalf("draft is live: %q (%s), %v; want unchanged, no changes to commit", status, detail, err)
+	}
+
+	// Save an edit as a draft only: the files and the draft now agree, and
+	// both differ from live.
+	editVariant(t, dir, "sms/default", "hello")
+	if status, _, err := PushTemplate(client, "staging", "t1", dir, PushOptions{State: st}); err != nil || status != utils.StatusUpdated {
+		t.Fatalf("draft-only push: %q, %v", status, err)
+	}
+	api.takePushed()
+	status, detail, err = PushTemplate(client, "staging", "t1", dir, dry)
+	if err != nil || status != utils.StatusWouldCommit {
+		t.Fatalf("draft differs from live: %q (%s), %v; want would-commit", status, detail, err)
+	}
+	if api.commits != 0 || len(api.takePushed()) != 0 {
+		t.Fatal("a dry run wrote to the workspace")
+	}
+}

@@ -212,11 +212,25 @@ func (r *Report) summary() string {
 	return s
 }
 
+// DryRunNothingToSend is what a dry run reports for an item that matches the
+// workspace's draft, so nothing would be sent. Without a commit that is
+// unchanged. With one, the real run commits the draft: draftIsLive says
+// whether the draft already equals the live version, in which case the API
+// answers "no changes" and the real run reports unchanged too.
+func DryRunNothingToSend(commit, draftIsLive bool) (string, string) {
+	switch {
+	case !commit:
+		return StatusUnchanged, ""
+	case draftIsLive:
+		return StatusUnchanged, "no changes to commit"
+	}
+	return StatusWouldCommit, "nothing to push; the draft differs from live and would be committed"
+}
+
 // DryRunStatus turns the status and detail a push decided on into what a
-// dry run reports: would-create / would-update for an item that would be
-// sent, and would-commit for one that wouldn't be but would still be
-// committed. Other statuses (unchanged without a commit, skipped) are what a
-// real run reports too.
+// dry run reports for an item that would be sent: would-create or
+// would-update. Other statuses (unchanged, skipped) pass through; for an
+// item with nothing to send use DryRunNothingToSend.
 func DryRunStatus(status, detail string, commit bool) (string, string) {
 	join := func(a, b string) string {
 		if a == "" || b == "" {
@@ -234,10 +248,6 @@ func DryRunStatus(status, detail string, commit bool) (string, string) {
 			detail = join(detail, "then committed to live")
 		}
 		return would, detail
-	case StatusUnchanged:
-		if commit && detail == "" {
-			return StatusWouldCommit, "nothing to push; the draft is committed if it differs from live"
-		}
 	}
 	return status, detail
 }

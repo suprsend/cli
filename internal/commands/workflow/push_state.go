@@ -155,6 +155,38 @@ func draftOf(client *mgmnt.SS_MgmntClient, workspace, slug string) (string, map[
 	return fingerprint(*wf), *wf, nil
 }
 
+// replacesDraftNote is the dry-run detail for an item that would be sent
+// although it equals the live version: only the draft changes.
+const replacesDraftNote = "replaces the workspace's draft, which has other changes; the file matches live, so nothing new goes live"
+
+// liveOf returns the live version of slug, or nil when it has none.
+func liveOf(client *mgmnt.SS_MgmntClient, workspace, slug string) (map[string]any, error) {
+	wf, err := client.GetWorkflowDetailBySlug(workspace, slug, "live")
+	if clierr.HasCode(err, clierr.CodeAPINotFound) || (err == nil && wf == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, clierr.Wrap(err, clierr.CodeAPIInternal, "")
+	}
+	return *wf, nil
+}
+
+// draftIsLive reports whether a commit of slug would find nothing to
+// publish. The API decides that by comparing the two versions' hashes; when
+// a hash is missing the definitions are compared instead.
+func draftIsLive(client *mgmnt.SS_MgmntClient, workspace, slug string, draft map[string]any) (bool, error) {
+	live, err := liveOf(client, workspace, slug)
+	if err != nil || live == nil || draft == nil {
+		return false, err
+	}
+	draftHash, _ := draft["hash"].(string)
+	liveHash, _ := live["hash"].(string)
+	if draftHash != "" && liveHash != "" {
+		return draftHash == liveHash, nil
+	}
+	return fingerprint(draft) == fingerprint(live), nil
+}
+
 // withStoredEnabled returns wf with is_enabled taken from draft when wf has
 // no such key: a push without it keeps the workspace's value, so for the
 // comparison the local copy has that value. wf is not modified.
@@ -224,7 +256,13 @@ func pushOne(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string
 		return utils.StatusUnchanged, pendingNote, nil
 	case state.Unchanged:
 		if opts.dryRun {
-			s, d := utils.DryRunStatus(utils.StatusUnchanged, "", opts.commit)
+			same := false
+			if opts.commit {
+				if same, err = draftIsLive(client, workspace, slug, draft); err != nil {
+					return "", "", err
+				}
+			}
+			s, d := utils.DryRunNothingToSend(opts.commit, same)
 			return s, d, nil
 		}
 		opts.state.Set(workspace, slug, state.Entry{Remote: remote, Local: local})
@@ -242,6 +280,16 @@ func pushOne(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string
 			status := utils.StatusUpdated
 			if action == state.Create {
 				status = utils.StatusCreated
+			}
+			// The file may be the live version while the draft holds
+			// other changes: the push then replaces the draft with what is
+			// already live, and the commit finds nothing to publish.
+			if opts.commit && action != state.Create {
+				if live, err := liveOf(client, workspace, slug); err != nil {
+					return "", "", err
+				} else if live != nil && fingerprint(withStoredEnabled(wf, live)) == fingerprint(live) {
+					return utils.StatusWouldUpdate, replacesDraftNote, nil
+				}
 			}
 			s, d := utils.DryRunStatus(status, "", opts.commit)
 			return s, d, nil

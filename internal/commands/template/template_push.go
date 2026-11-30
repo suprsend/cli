@@ -124,10 +124,18 @@ func PushTemplate(mgmntClient *mgmnt.SS_MgmntClient, workspace, slug, templateDi
 	if opts.DryRun {
 		sends := append(plan.keys(state.Create), plan.keys(state.Update)...)
 		status, detail := pushStatus(plan, sends, skipped, exists, false)
-		if len(unseen) > 0 {
-			detail = strings.TrimPrefix(detail+"; also commits from the workspace's draft, not in your files: "+describeParts(unseen), "; ")
-		}
 		status, detail = utils.DryRunStatus(status, detail, opts.Commit)
+		// A commit publishes the whole draft. With parts in it that the
+		// files don't have, there is something to commit even when nothing
+		// is sent, and the real run reports committed.
+		if len(unseen) > 0 {
+			note := "also commits from the workspace's draft, not in your files: " + describeParts(unseen)
+			if status == utils.StatusUnchanged || status == utils.StatusWouldCommit {
+				status, detail = utils.StatusWouldCommit, "nothing to push; "+note
+			} else {
+				detail = strings.TrimPrefix(detail+"; "+note, "; ")
+			}
+		}
 		return status, detail, nil
 	}
 
@@ -380,7 +388,9 @@ var templatePushCmd = &cobra.Command{
 			spinner := utils.NewSpinner(fmt.Sprintf("Pushing template %s...", slug))
 			status, detail, err := PushTemplate(mgmntClient, workspace, slug, templateDir, opts)
 			spinner.Stop("")
-			saveState(opts.State)
+			if !dryRun {
+				saveState(opts.State)
+			}
 			if err != nil {
 				report.Fail("templates/"+slug, err)
 				return report.Finish(err)
@@ -416,7 +426,11 @@ var templatePushCmd = &cobra.Command{
 			report.Add("templates/"+templateSlug, status, detail)
 		}
 
-		saveState(opts.State)
+		// A dry run records nothing, and loading a file in an older layout
+		// marks it changed: don't write it back.
+		if !dryRun {
+			saveState(opts.State)
+		}
 		if len(failures) > 0 {
 			code := clierr.FailuresCode(failedErrs)
 			summary := fmt.Sprintf("%d template(s) failed to push", len(failures))

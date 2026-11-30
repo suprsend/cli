@@ -478,3 +478,44 @@ func TestPushTemplateDryRun(t *testing.T) {
 		t.Fatalf("a dry run changed the workspace: %v", got)
 	}
 }
+
+// A commit publishes the whole draft. When the draft has a variant the files
+// don't, there is something to commit even with nothing to send: a dry run
+// must say would-commit where the real run says committed.
+func TestPushTemplateDryRunWithUnseenVariant(t *testing.T) {
+	api := &fakeTemplateAPI{
+		fields:   map[string]any{"slug": "t1", "name": "T1", "description": "", "tags": []any{}, "enabled_channels": []any{"sms"}},
+		variants: map[string]map[string]any{},
+	}
+	api.store("sms/default", map[string]any{"id": "default", "channel": "sms", "content": map[string]any{"text": "hi"}})
+	api.live = map[string]map[string]any{"sms/default": api.variants["sms/default"]}
+	srv := httptest.NewServer(api.handler(t))
+	defer srv.Close()
+	client := mgmnt.NewClientWithUrls("token", srv.URL+"/", srv.URL+"/", false)
+	dir, st := pullFake(t, client, "t1")
+
+	// Someone adds a variant in the dashboard.
+	api.mu.Lock()
+	api.store("sms/promo", map[string]any{"id": "promo", "channel": "sms", "content": map[string]any{"text": "50% off"}})
+	api.mu.Unlock()
+
+	// The options of `push --commit --overwrite --dry-run`, and of sync's dry run.
+	for name, opts := range map[string]PushOptions{
+		"push": {State: st, Commit: true, Overwrite: true, DryRun: true},
+		"sync": {Commit: true, Overwrite: true, DryRun: true, SkipInvalid: true},
+	} {
+		status, detail, err := PushTemplate(client, "staging", "t1", dir, opts)
+		if err != nil || status != utils.StatusWouldCommit || !strings.Contains(detail, "sms/promo") {
+			t.Errorf("%s dry run: %q (%s), %v; want would-commit, naming sms/promo", name, status, detail, err)
+		}
+	}
+	if api.commits != 0 || len(api.takePushed()) != 0 {
+		t.Fatal("a dry run wrote to the workspace")
+	}
+
+	// The real run commits.
+	status, _, err := PushTemplate(client, "staging", "t1", dir, PushOptions{State: st, Commit: true, Overwrite: true})
+	if err != nil || status != utils.StatusCommitted {
+		t.Fatalf("real run: %q, %v; want committed", status, err)
+	}
+}

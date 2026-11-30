@@ -17,7 +17,7 @@ suprsend sync [flags]
   # Sync only workflows
   suprsend sync --from staging --to production --assets workflow
 
-  # Dry run: pull staging into local files and list what would be pushed (destination untouched)
+  # Dry run: see what a sync would create, update or remove in production, without changing anything
   suprsend sync --from staging --to production --dry-run
 
   # Sync through a fresh directory so only assets that exist in staging are pushed
@@ -28,10 +28,10 @@ suprsend sync [flags]
 
 - `--from` is the source (default `staging`), `--to` is the destination (default `production`); they must be different workspaces. Sync pushes **and commits** every asset type, so changes go **live** in the destination immediately. There is no draft-only sync.
 - Categories are replaced as a whole tree: a category that exists only in `--to` is **deleted** there, and that goes live. The `preference_categories` result line names them (`removes categories that are only in <to>: ...`), in a dry run too, so run `--dry-run` first. No other asset type is ever deleted in the destination.
-- Result statuses: `committed` (live), `unchanged` (the destination already matched), `pushed` for events, translation files and category translations (events and category translations have no draft, so they are live at once; translation files go live with the `translations` line that follows), `failed`; in a dry run `would-commit` / `would-push`.
+- Result statuses: `committed` (live), `unchanged` (the destination already matched), `pushed` for events, translation files and category translations (events and category translations have no draft, so they are live at once; translation files go live with the `translations` line that follows), `failed`; in a dry run `would-create` / `would-update` / `would-commit` / `unchanged`.
 - Committing is per asset: a workflow or schema that is saved as a draft but not committed (for example a workflow that fails validation) counts as a failure, and sync exits non-zero after trying the rest. Template variants that fail pre-commit validation are skipped while the valid ones are committed; the skipped variants are named in that template's result line, and a template with no valid changed variant counts as a failure. Events the destination rejects (typically a `payload_schema` pinned to a schema `version_no` that does not exist there, since each workspace numbers schema versions separately) are listed and count as a failure; the other events are still saved. Assets with nothing to commit (the destination already matches) count as success, so re-running sync is safe.
 - Sync pushes **every** asset in the local sync directory, not just what it pulled: local-only workflows, schemas, events, templates or translation files under `./suprsend/{workflows,schemas,events,templates,translations}/` are pushed and committed too. Categories are the exception: `categories.json` is overwritten from the source. Pulled assets overwrite local files with the same slug. Use a fresh `--dir` to sync exactly what exists in the source.
-- `--dry-run` writes nothing to the destination (its only call there reads the categories, to name the ones a real run would remove), but it still pulls the source and **overwrites local files** in the sync directory (template slug directories are deleted and rewritten). Only local checks run (JSON parsing, plus a JSON Schema compile for schemas); nothing is validated server-side, and a dry run does not check that `--from` and `--to` exist: a mistyped `--to` still gives a clean dry run, so confirm it with `suprsend whoami --check -w <to>`. Category translations are not listed in a dry run, though a real run pushes them live. Add `--assets <type>` to scope to one resource type (workflow / schema / event / category / translation / template).
+- `--dry-run` is a preview: it changes nothing in the destination and **nothing in your local files**. It pulls the source into a temporary copy of the sync directory, compares every asset in it with the destination, and reports `would-create`, `would-update` (templates name the parts that differ), `would-commit` (nothing to send; a real run commits the draft if it differs from live) or `unchanged` (events and translation files that already match). For categories it names the ones a real run would remove, and for a template it names draft variants in the destination that a commit would publish along with yours. It needs both workspaces to exist. Nothing is validated server-side: a workflow or variant the destination would reject is only caught by the real run. Add `--assets <type>` to scope to one resource type (workflow / schema / event / category / translation / template).
 - The confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) sync starts immediately, even without `--force`.
 
 ### Options
@@ -40,7 +40,7 @@ suprsend sync [flags]
   -a, --assets string           Asset types to sync: all, workflow, schema, event, category, translation, or template (default "all")
       --commit-message string   Commit message applied to every committed resource in this sync run
   -d, --dir string              Local directory for intermediate file storage; each asset type uses a subdirectory (default: ./suprsend)
-  -n, --dry-run                 Pull the source into local files, then only report what would be pushed (no changes to the destination)
+  -n, --dry-run                 Compare the source with the destination and report what a real sync would do, without changing the destination or the local files (reads only)
   -F, --force                   Skip confirmation prompt
   -S, --from string             Source workspace to pull assets from (default "staging")
   -h, --help                    help for sync

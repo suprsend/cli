@@ -160,3 +160,9 @@ func categorySlugs(roots []mgmnt.RootCategory) []string {
 	}
 	return slugs
 }
+
+// SameTree reports whether two category trees are the same once compared
+// the way a push compares them.
+func SameTree(a, b any) bool {
+	return treeFingerprint(a) == treeFingerprint(b)
+}

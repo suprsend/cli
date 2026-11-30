@@ -209,3 +209,22 @@ func draftFingerprints(client *mgmnt.SS_MgmntClient, workspace string) (map[stri
 	}
 	return fps, nil
 }
+
+// DryRunSync returns a function that says what sending a translation file
+// to workspace would do: would-create, would-update or unchanged.
+func DryRunSync(client *mgmnt.SS_MgmntClient, workspace string) (func(fileName string, content map[string]any) string, error) {
+	remote, err := draftFingerprints(client, workspace)
+	if err != nil {
+		return nil, err
+	}
+	return func(fileName string, content map[string]any) string {
+		fp, exists := remote[fileName]
+		switch {
+		case !exists:
+			return utils.StatusWouldCreate
+		case fp == state.Fingerprint(content):
+			return utils.StatusUnchanged
+		}
+		return utils.StatusWouldUpdate
+	}, nil
+}

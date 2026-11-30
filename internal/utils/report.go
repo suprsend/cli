@@ -20,7 +20,6 @@ const (
 	StatusCommitted   = "committed"    // promoted to live
 	StatusUnchanged   = "unchanged"    // nothing to push, or nothing to commit (the draft already matched live)
 	StatusPulled      = "pulled"       // written to a local file
-	StatusWouldPush   = "would-push"   // --dry-run where nothing is compared (sync)
 	StatusWouldCommit = "would-commit" // --dry-run
 	StatusWouldCreate = "would-create" // --dry-run: differs from the workspace, which doesn't have it
 	StatusWouldUpdate = "would-update" // --dry-run: differs from the workspace's draft

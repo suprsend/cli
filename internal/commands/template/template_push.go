@@ -56,7 +56,7 @@ type PushOptions struct {
 // part changed in the workspace since then is left alone, and one changed on
 // both sides fails the template, unless opts.Overwrite is set. It returns the
 // report status (created, updated, unchanged, skipped, committed, pushed for
-// PushAll, or would-push/would-commit on a dry run) and a detail note.
+// PushAll, or would-create/would-update/would-commit on a dry run) and a detail note.
 func PushTemplate(mgmntClient *mgmnt.SS_MgmntClient, workspace, slug, templateDir string, opts PushOptions) (string, string, error) {
 	resource := "templates/" + slug
 	templateData, err := readTemplateJSON(templateDir)
@@ -76,24 +76,6 @@ func PushTemplate(mgmntClient *mgmnt.SS_MgmntClient, workspace, slug, templateDi
 		if variantOrder, err = variantOrderFromFile(raw); err != nil {
 			return "", "", clierr.New(fmt.Sprintf("invalid variant_order format for template %s", slug), clierr.CodeFileParseFailed)
 		}
-	}
-
-	// sync doesn't compare with the destination, so its dry run only lists.
-	if opts.DryRun && opts.PushAll {
-		channels := make([]string, 0, len(variants))
-		seen := map[string]bool{}
-		for _, v := range variants {
-			ch, _ := v["channel"].(string)
-			if ch != "" && !seen[ch] {
-				channels = append(channels, ch)
-				seen[ch] = true
-			}
-		}
-		status := utils.StatusWouldPush
-		if opts.Commit {
-			status = utils.StatusWouldCommit
-		}
-		return status, fmt.Sprintf("%d variant(s), channels: %s", len(variants), strings.Join(channels, ", ")), nil
 	}
 
 	local := localParts(templateData, variants, mockData)

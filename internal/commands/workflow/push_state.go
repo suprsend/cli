@@ -308,3 +308,10 @@ func conflictError(resource, workspace string, deleted bool) error {
 		WithResource(resource).
 		WithHint("copy your edit, pull to get the workspace's version, and reapply it; or pass --overwrite to replace the workspace's version with yours")
 }
+
+// DryRunSync says what sending wf to workspace would do, for `sync
+// --dry-run`: would-create, would-update, or would-commit when the draft
+// already matches. sync keeps no state and overwrites, so nothing is skipped.
+func DryRunSync(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string]any) (string, string, error) {
+	return pushOne(client, workspace, slug, wf, pushOptions{commit: true, overwrite: true, dryRun: true})
+}

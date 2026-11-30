@@ -134,3 +134,22 @@ func matchesLive(client *mgmnt.SS_MgmntClient, workspace, slug string, payload m
 	}
 	return sameAs(payload, *live)
 }
+
+// DryRunSync says what sending payload to workspace would do, for `sync
+// --dry-run`: would-create, would-update, or would-commit when the draft
+// already matches. Unlike a push, sync replaces a draft that has pending
+// changes, so the live version is not looked at.
+func DryRunSync(client *mgmnt.SS_MgmntClient, workspace, slug string, payload map[string]any) (string, string, error) {
+	remote, err := client.GetSchemaBySlug(workspace, slug, "draft")
+	status := utils.StatusUpdated
+	switch {
+	case clierr.HasCode(err, clierr.CodeAPINotFound):
+		status = utils.StatusCreated
+	case err != nil:
+		return "", "", clierr.Wrap(err, clierr.CodeAPIInternal, "")
+	case remote != nil && sameAs(payload, *remote):
+		status = utils.StatusUnchanged
+	}
+	s, d := utils.DryRunStatus(status, "", true)
+	return s, d, nil
+}

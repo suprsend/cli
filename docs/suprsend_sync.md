@@ -19,7 +19,7 @@ suprsend sync [flags]
   # Sync only workflows
   suprsend sync --from staging --to production --assets workflow
 
-  # Dry run: pull staging into local files and list what would be pushed (destination untouched)
+  # Dry run: see what a sync would create, update or remove in production, without changing anything
   suprsend sync --from staging --to production --dry-run
 
   # Sync through a fresh directory so only assets that exist in staging are pushed
@@ -32,7 +32,7 @@ suprsend sync [flags]
   -a, --assets string           Asset types to sync: all, workflow, schema, event, category, translation, or template (default "all")
       --commit-message string   Commit message applied to every committed resource in this sync run
   -d, --dir string              Local directory for intermediate file storage; each asset type uses a subdirectory (default: ./suprsend)
-  -n, --dry-run                 Pull the source into local files, then only report what would be pushed (no changes to the destination)
+  -n, --dry-run                 Compare the source with the destination and report what a real sync would do, without changing the destination or the local files (reads only)
   -F, --force                   Skip confirmation prompt
   -S, --from string             Source workspace to pull assets from (default "staging")
   -h, --help                    help for sync

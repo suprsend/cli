@@ -107,10 +107,10 @@ func TestReportQuietKeepsResults(t *testing.T) {
 	config.Cfg.Quiet = config.ConfigBool{Value: true}
 	out := captureStdout(t, func() {
 		r := NewReport("workflow push", "staging", true)
-		r.Add("workflows/welcome", StatusWouldPush, "")
+		r.Add("workflows/welcome", StatusWouldUpdate, "")
 		_ = r.Finish(nil)
 	})
-	if !strings.Contains(out, "would-push   workflows/welcome") || !strings.Contains(out, "Done: 1 would-push") {
+	if !strings.Contains(out, "would-update workflows/welcome") || !strings.Contains(out, "Done: 1 would-update") {
 		t.Errorf("quiet output is missing the results:\n%s", out)
 	}
 	if strings.Contains(out, "workflow push (dry run):") {

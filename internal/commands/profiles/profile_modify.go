@@ -76,7 +76,7 @@ var profilesModifyCmd = &cobra.Command{
 			if !utils.IsInputInteractive() {
 				return clierr.New("required flags missing (--name and a field to change), cannot prompt in non-interactive mode", clierr.CodeInvalidUsage)
 			}
-			runModifyInteractive(cfg, path, workspaceSet)
+			return runModifyInteractive(cmd, cfg, path, workspaceSet)
 		}
 		return nil
 	},
@@ -94,15 +94,14 @@ func init() {
 // runModifyInteractive prompts for the fields that weren't given as flags.
 // workspaceSet says --workspace was passed: its value (already normalized,
 // "" to remove the workspace) is then used as is, without a prompt.
-func runModifyInteractive(cfg *config.ProfileConfig, path string, workspaceSet bool) {
+func runModifyInteractive(cmd *cobra.Command, cfg *config.ProfileConfig, path string, workspaceSet bool) error {
 	var profileNames []string
 	for name := range cfg.Profiles {
 		profileNames = append(profileNames, name)
 	}
 
 	if len(profileNames) == 0 {
-		log.Info("No profiles found. Use the command 'suprsend profile add' to add a profile.")
-		return
+		return clierr.New("no profiles found", clierr.CodeConfigMissing).WithHint("run `suprsend profile add` to add one")
 	}
 
 	if modifyName == "" {
@@ -118,15 +117,13 @@ func runModifyInteractive(cfg *config.ProfileConfig, path string, workspaceSet b
 			},
 		})
 		if err != nil {
-			log.Error(err)
-			return
+			return clierr.Wrap(err, clierr.CodeInvalidUsage, "")
 		}
 	}
 
 	selectedProfile, exists := cfg.Profiles[modifyName]
 	if !exists {
-		log.Infof("Profile %q does not exist. Use the command 'suprsend profile list' to see all profiles.", modifyName)
-		return
+		return clierr.New(fmt.Sprintf("profile %q does not exist", modifyName), clierr.CodeInvalidUsage).WithHint("run `suprsend profile list` to see the profiles")
 	}
 
 	var questions []question
@@ -225,17 +222,14 @@ func runModifyInteractive(cfg *config.ProfileConfig, path string, workspaceSet b
 	}
 
 	if err := ask(questions); err != nil {
-		log.Error(err)
-		return
+		return clierr.Wrap(err, clierr.CodeInvalidUsage, "")
 	}
 
 	if modifyName == "" {
-		log.Error("Profile name is required")
-		return
+		return clierr.New("profile name is required", clierr.CodeInvalidUsage)
 	}
 	if modifyServiceToken == "" {
-		log.Error("Service token is required")
-		return
+		return clierr.New("service token is required", clierr.CodeInvalidUsage)
 	}
 
 	updatedProfile := config.Profile{
@@ -249,9 +243,9 @@ func runModifyInteractive(cfg *config.ProfileConfig, path string, workspaceSet b
 
 	err := config.SaveProfileConfig(cfg, path)
 	if err != nil {
-		log.WithError(err).Error("Failed to save config")
-		return
+		return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 	}
 
-	log.Infof("Profile %s modified successfully", modifyName)
+	say(cmd, "Profile %q modified.", modifyName)
+	return nil
 }

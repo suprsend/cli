@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/suprsend/cli/internal/config"
 )
 
@@ -55,7 +56,7 @@ func TestModifyInteractiveKeepsWorkspaceFlag(t *testing.T) {
 	reset()
 	modifyName, modifyWorkspace = "p1", "production"
 	answer(t, "\n\n\n")
-	runModifyInteractive(newCfg(), path, true)
+	runModifyInteractive(&cobra.Command{}, newCfg(), path, true)
 	if p := saved(); p.Workspace.Value != "production" || p.ServiceToken.Value != "tok1" || p.MgmntUrl.Value != "https://mgmt.example.test/" {
 		t.Errorf("with --workspace production: saved %+v", p)
 	}
@@ -64,7 +65,7 @@ func TestModifyInteractiveKeepsWorkspaceFlag(t *testing.T) {
 	reset()
 	modifyName = "p1"
 	answer(t, "\n\n\n")
-	runModifyInteractive(newCfg(), path, true)
+	runModifyInteractive(&cobra.Command{}, newCfg(), path, true)
 	if p := saved(); p.Workspace.Value != "" {
 		t.Errorf(`with --workspace "": saved workspace %q, want none`, p.Workspace.Value)
 	}
@@ -73,7 +74,7 @@ func TestModifyInteractiveKeepsWorkspaceFlag(t *testing.T) {
 	reset()
 	modifyName = "p1"
 	answer(t, "\n\n\n\n")
-	runModifyInteractive(newCfg(), path, false)
+	runModifyInteractive(&cobra.Command{}, newCfg(), path, false)
 	if p := saved(); p.Workspace.Value != "staging" {
 		t.Errorf("without --workspace: saved workspace %q, want staging", p.Workspace.Value)
 	}

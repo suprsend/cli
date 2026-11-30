@@ -2,7 +2,6 @@ package profiles
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -72,17 +71,17 @@ func ask(questions []question) error {
 }
 
 // say prints a profile command's result on stdout: one line, or with
-// -o json one object with "ok" and "message". These commands used to report
+// -o json or -o yaml one object with "ok" and "message". These commands used to report
 // through logrus, which is silenced when stderr is piped, so a script or an
 // agent saw nothing at all.
 func say(cmd *cobra.Command, format string, args ...any) {
 	message := fmt.Sprintf(format, args...)
-	if output, _ := cmd.Flags().GetString("output"); output == "json" {
-		data, _ := json.Marshal(map[string]any{"ok": true, "message": message})
-		fmt.Println(string(data))
-		return
+	switch output, _ := cmd.Flags().GetString("output"); output {
+	case "json", "yaml":
+		utils.OutputData(map[string]any{"ok": true, "message": message}, output)
+	default:
+		fmt.Println(message)
 	}
-	fmt.Println(message)
 }
 
 func cleanInput(input string) string {

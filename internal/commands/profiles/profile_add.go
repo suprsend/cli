@@ -89,7 +89,7 @@ var profilesAddCmd = &cobra.Command{
 			if !utils.IsInputInteractive() {
 				return clierr.New("required flags missing (--name, --service-token), cannot prompt in non-interactive mode", clierr.CodeInvalidUsage)
 			}
-			runAddInteractive(cfg, path)
+			return runAddInteractive(cmd, cfg, path)
 		}
 		return nil
 	},
@@ -104,7 +104,7 @@ func init() {
 	ProfileCmd.AddCommand(profilesAddCmd)
 }
 
-func runAddInteractive(cfg *config.ProfileConfig, path string) {
+func runAddInteractive(cmd *cobra.Command, cfg *config.ProfileConfig, path string) error {
 	var questions []question
 
 	if addName == "" {
@@ -191,17 +191,14 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 	}
 
 	if err := ask(questions); err != nil {
-		log.Error(err)
-		return
+		return clierr.Wrap(err, clierr.CodeInvalidUsage, "")
 	}
 
 	if addName == "" {
-		log.Error("Profile name is required")
-		return
+		return clierr.New("profile name is required", clierr.CodeInvalidUsage)
 	}
 	if addServiceToken == "" {
-		log.Error("Service token is required")
-		return
+		return clierr.New("service token is required", clierr.CodeInvalidUsage)
 	}
 
 	fmt.Println("\n Profile Summary:")
@@ -218,8 +215,7 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 		fmt.Print("\n Add this profile? (Y/n): ")
 		response, err := reader.ReadString('\n')
 		if err != nil {
-			log.WithError(err).Error("Failed to read input")
-			return
+			return clierr.Wrap(err, clierr.CodeInvalidUsage, "failed to read the answer")
 		}
 
 		response = strings.ToLower(strings.TrimSpace(response))
@@ -227,16 +223,15 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 			break
 		}
 		if response == "n" || response == "no" || response == "" {
-			log.Infof("Profile creation cancelled")
-			return
+			say(cmd, "Profile creation cancelled; nothing was saved.")
+			return nil
 		}
 
-		log.Infof(" Please enter 'y' for yes or 'n' for no")
+		fmt.Println(" Please enter 'y' for yes or 'n' for no")
 	}
 
 	if cfg.ActiveProfile == "" {
 		cfg.ActiveProfile = addName
-		log.Infof("Set '%s' as the active profile", addName)
 	}
 
 	cfg.Profiles[addName] = config.Profile{
@@ -248,9 +243,13 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 
 	err := config.SaveProfileConfig(cfg, path)
 	if err != nil {
-		log.WithError(err).Error("Failed to save config")
-		return
+		return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 	}
 
-	log.Infof("Profile %s added successfully!\n", addName)
+	if cfg.ActiveProfile == addName {
+		say(cmd, "Profile %q added; it is the active profile.", addName)
+	} else {
+		say(cmd, "Profile %q added; the active profile is still %q (run `suprsend profile use %s` to switch).", addName, cfg.ActiveProfile, addName)
+	}
+	return nil
 }

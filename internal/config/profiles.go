@@ -57,5 +57,11 @@ func SaveProfileConfig(cfg *ProfileConfig, path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600) // it holds service tokens
+	// The file holds service tokens. WriteFile applies the mode only when
+	// it creates the file, so a file an older version wrote as 0644 is
+	// tightened here.
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
 }

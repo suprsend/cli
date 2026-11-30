@@ -132,8 +132,9 @@ var translationPushCmd = &cobra.Command{
 		}
 
 		if dryRun {
-			if commit {
-				report.Add("translations", utils.StatusWouldCommit, "all pushed translations")
+			// As in a real run, nothing is committed when a file failed.
+			if commit && len(failures) == 0 {
+				report.Add("translations", utils.StatusWouldCommit, "every draft translation file in the workspace")
 			}
 			if len(failures) > 0 {
 				return report.Finish(clierr.Failures(fmt.Sprintf("%d translation(s) failed local checks", len(failures)), failures, clierr.CodeFileParseFailed))

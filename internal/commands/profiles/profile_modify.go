@@ -20,8 +20,8 @@ var (
 
 var profilesModifyCmd = &cobra.Command{
 	Use:   "modify",
-	Short: "Modify a profile",
-	Long:  "Modify a profile in the configs. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
+	Short: "Change a profile's token, URLs or default workspace",
+	Long:  "Change a stored profile's service token, URLs or default workspace. Only the flags you pass are changed. With --name and at least one field it runs without prompts. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path, _ := cmd.Flags().GetString("config")
 
@@ -71,7 +71,7 @@ var profilesModifyCmd = &cobra.Command{
 				return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 			}
 
-			log.Infof("Profile %s modified successfully", modifyName)
+			say(cmd, "Profile %q modified.", modifyName)
 		} else {
 			if !utils.IsInputInteractive() {
 				return clierr.New("required flags missing (--name and a field to change), cannot prompt in non-interactive mode", clierr.CodeInvalidUsage)
@@ -84,9 +84,9 @@ var profilesModifyCmd = &cobra.Command{
 
 func init() {
 	profilesModifyCmd.Flags().StringVar(&modifyName, "name", "", "Name of the profile to modify")
-	profilesModifyCmd.Flags().StringVar(&modifyBaseUrl, "base-url", "", "Base URL (default: "+config.DefaultBaseUrl+")")
-	profilesModifyCmd.Flags().StringVar(&modifyMgmntUrl, "mgmnt-url", "", "Management URL (default: "+config.DefaultMgmntUrl+")")
-	profilesModifyCmd.Flags().StringVar(&modifyServiceToken, "service-token", "", "Service Token")
+	profilesModifyCmd.Flags().StringVar(&modifyBaseUrl, "base-url", "", "New base URL (omit to keep the current one)")
+	profilesModifyCmd.Flags().StringVar(&modifyMgmntUrl, "mgmnt-url", "", "New management URL (omit to keep the current one)")
+	profilesModifyCmd.Flags().StringVar(&modifyServiceToken, "service-token", "", "New service token (omit to keep the current one)")
 	profilesModifyCmd.Flags().StringVar(&modifyWorkspace, "workspace", "", `Default workspace for commands run with this profile; "" removes it`)
 	ProfileCmd.AddCommand(profilesModifyCmd)
 }

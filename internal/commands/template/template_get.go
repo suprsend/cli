@@ -14,8 +14,8 @@ import (
 
 var templateGetCmd = &cobra.Command{
 	Use:   "get [<slug>]",
-	Short: "Get template details including variants",
-	Long:  "Retrieve a specific template by slug, including all its channel variants and mock data. Use --mode to switch between draft and live versions.",
+	Short: "Print a template's fields, variants and mock data",
+	Long:  "Print one template: `slug`, `name`, `description`, `tags`, `enabled_channels`, every variant (with its content inline) and `mock_data`. Variant order is not included, and the output is one object, not the directory layout that `template push` reads: use `template pull` to get files you can edit and push. Use --mode to switch between draft and live versions.",
 	Example: `  # Get a template by slug (positional)
   suprsend template get welcome-email
 
@@ -26,7 +26,7 @@ var templateGetCmd = &cobra.Command{
   suprsend template get welcome-email --mode draft`,
 	Args:  cobra.MaximumNArgs(1),
 	Annotations: map[string]string{
-		"skills:tip:output": "Use `-o json` for machine-readable JSON output, `-o yaml` for YAML. Default `-o json` outputs the full template with variants.",
+		"skills:tip:output": "Use `-o json` for machine-readable JSON output, `-o yaml` for YAML. Default `-o json` outputs the template's fields, its variants and its mock data as one object.",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		slug := utils.ResolveSlug(cmd, args)
@@ -60,7 +60,8 @@ var templateGetCmd = &cobra.Command{
 
 		mockData, err := mgmntClient.GetTemplateMockData(workspace, slug, mode)
 		if err != nil {
-			log.WithError(err).Warnf("Couldn't fetch mock data for template: %s", slug)
+			spinner.Stop("")
+			return clierr.Wrap(err, clierr.CodeAPIInternal, fmt.Sprintf("couldn't fetch mock data for template %s", slug))
 		}
 
 		spinner.Stop(fmt.Sprintf("Successfully got template '%s' with %d variant(s)", slug, len(variants)))
@@ -68,6 +69,8 @@ var templateGetCmd = &cobra.Command{
 		result := TemplateResult{
 			Slug:            template.Slug,
 			Name:            template.Name,
+			Description:     template.Description,
+			Tags:            template.Tags,
 			EnabledChannels: template.EnabledChannels,
 			Variants:        variants,
 			MockData:        mockData,

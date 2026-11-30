@@ -1,6 +1,6 @@
 ## suprsend schema push
 
-Push schemas
+Upload local schemas to a workspace as drafts (--commit to go live)
 
 ### Synopsis
 
@@ -22,7 +22,7 @@ suprsend schema push [<slug>] [flags]
   # Push an inline JSON Schema instead of reading payload_schema.json
   suprsend schema push order-placed --json '{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}'
 
-  # Dry run: preview what would be pushed without making changes
+  # Dry run: check the local files and compile each JSON Schema, without calling the API
   suprsend schema push --dry-run
 ```
 
@@ -30,12 +30,12 @@ suprsend schema push [<slug>] [flags]
 
 ```
   -c, --commit                  Promote changes from draft to live after pushing
-      --commit-message string   Message describing the changes being committed
+      --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing schema files (default: ./suprsend/schemas)
-  -n, --dry-run                 Report what would be pushed without making any changes
+  -n, --dry-run                 Check the local files and list them as would-push, without calling the API (no comparison with the workspace)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
-  -j, --json string             Payload JSON Schema as a JSON object, used instead of payload_schema.json (requires --slug). Must be a valid JSON Schema with root type "object", e.g. '{"type":"object","properties":{"key":{"type":"string"}}}'
+  -j, --json string             Payload JSON Schema as a JSON object, used instead of payload_schema.json (requires a slug, positional or --slug). Must be a valid JSON Schema with root type "object", e.g. '{"type":"object","properties":{"key":{"type":"string"}}}'
   -g, --slug string             Schema slug to push (omit to push all)
 ```
 
@@ -45,10 +45,10 @@ suprsend schema push [<slug>] [flags]
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
   -o, --output string          Output format: pretty, json, or yaml (default "pretty")
-      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile)
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
   -q, --quiet                  Suppress info and warning output (results and errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
   -w, --workspace string       Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 

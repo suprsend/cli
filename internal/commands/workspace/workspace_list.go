@@ -19,7 +19,7 @@ type WorkspaceTableRow struct {
 
 var workspaceListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List workspaces",
+	Short: "List the workspaces the service token can reach",
 	Long:  "List the SuprSend workspaces the current service token can reach: all of them unless --limit is given. Returns workspace name, slug, mode, and description.",
 	Example: `  # List workspaces
   suprsend workspace list

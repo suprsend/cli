@@ -11,9 +11,9 @@ import (
 
 var eventGetCmd = &cobra.Command{
 	Use:   "get [<slug>]",
-	Short: "Get event details",
-	Long:  "Retrieve a specific event by its slug. Returns the event definition including name, description, and payload schema.",
-	Example: `  # Get a specific event by slug
+	Short: "Print an event by its name",
+	Long:  "Print one event by its name (the `name` field in `event.json`, e.g. `ORDER_RECEIVED`; events have no separate slug, and `--slug` takes the name too). Returns the event's name, description and linked payload schema.",
+	Example: `  # Get a specific event by name
   suprsend event get ORDER_RECEIVED
 
   # Get using the flag form
@@ -52,7 +52,7 @@ var eventGetCmd = &cobra.Command{
 }
 
 func init() {
-	eventGetCmd.PersistentFlags().StringP("slug", "g", "", "Event slug")
+	eventGetCmd.PersistentFlags().StringP("slug", "g", "", "Event name")
 	eventGetCmd.PersistentFlags().StringP("output", "o", "json", "Output format: json or yaml")
 	EventCmd.AddCommand(eventGetCmd)
 }

@@ -2,7 +2,7 @@
 
 Enable a workflow
 
-Enable a workflow to make it active and ready to receive triggers. Pass the workflow slug as a positional argument or via --slug.
+Enable a workflow so it runs when triggered. It takes effect at once, with no draft or commit step. Pass the workflow slug as a positional argument or via --slug.
 
 ```
 suprsend workflow enable [<slug>] [flags]
@@ -17,14 +17,14 @@ suprsend workflow enable [<slug>] [flags]
   # Enable using the flag form
   suprsend workflow enable --slug welcome
 
-  # Dry run: see what would change without making changes
+  # Dry run: echo what the command would do, without calling the API
   suprsend workflow enable welcome --dry-run
 ```
 
 ### Options
 
 ```
-  -n, --dry-run       Report what would be changed without making any changes
+  -n, --dry-run       Report would-enable without calling the API (the slug is not checked)
   -h, --help          help for enable
   -g, --slug string   Workflow slug
 ```
@@ -35,10 +35,10 @@ suprsend workflow enable [<slug>] [flags]
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
   -o, --output string          Output format: pretty, json, or yaml (default "pretty")
-      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile)
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
   -q, --quiet                  Suppress info and warning output (results and errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
   -w, --workspace string       Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 

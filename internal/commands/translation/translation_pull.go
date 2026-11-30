@@ -14,16 +14,17 @@ import (
 
 var translationPullCmd = &cobra.Command{
 	Use:   "pull",
-	Short: "Pull translation files",
+	Short: "Download template translation files to a local directory",
 	Long:  "Download template translation files from a workspace to local JSON files. Saves one JSON file per translation, named by its filename (e.g. `candidate.es.json`), to the output directory (default `./suprsend/translations`), overwriting existing files with the same name.",
-	Example: `  # Pull all translations to default directory (suprsend/translations/)
-  suprsend translation pull
+	Example: `  # Pull all translations (always pass --dir in scripts and agent shells:
+  # without it, and with no default directory yet, the command exits 64)
+  suprsend translation pull --dir ./suprsend/translations
 
   # Pull to a custom directory
   suprsend translation pull --dir ./my-translations
 
   # Pull draft translations
-  suprsend translation pull --mode draft`,
+  suprsend translation pull --dir ./suprsend/translations --mode draft`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
 		mode, _ := cmd.Flags().GetString("mode")

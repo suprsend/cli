@@ -198,20 +198,20 @@ func FetchTemplates(client *mgmnt.SS_MgmntClient, workspace, mode, slug string, 
 
 var templatePullCmd = &cobra.Command{
 	Use:   "pull [<slug>]",
-	Short: "Pull templates and their variants from SuprSend workspace",
-	Long:  "Pull templates and their variants from SuprSend workspace. Pass a slug as a positional argument or via --slug to pull a single template, or omit to pull all. Each pulled template's `<dir>/<slug>/` directory is deleted and rewritten.\n\n" + templateLayoutHelp,
-	Example: `  # Pull all templates to default directory (suprsend/templates/)
-  suprsend template pull
+	Short: "Download templates and their variants from a workspace to local files",
+	Long:  "Download templates, with their variants, mock data and variant order, from a workspace to local files. Pass a slug as a positional argument or via --slug to pull a single template, or omit to pull all. Each pulled template's `<dir>/<slug>/` directory is deleted and rewritten.\n\n" + templateLayoutHelp,
+	Example: `  # Pull all templates (always pass --dir in scripts and agent shells)
+  suprsend template pull --dir ./suprsend/templates
 
   # Pull a single template by slug
-  suprsend template pull welcome-email
+  suprsend template pull welcome-email --dir ./suprsend/templates
 
-  # Pull to a custom directory using the flag form
-  suprsend template pull --slug welcome-email --dir ./my-templates`,
+  # Pull the draft version, using the flag form for the slug
+  suprsend template pull --slug welcome-email --dir ./my-templates --mode draft`,
 	Annotations: map[string]string{
-		"skills:tip.a-overwrite": "Pull **deletes and recreates** the whole `<dir>/<slug>/` directory of every pulled template without asking, so local edits and local-only files inside it (e.g. a new variant) are lost. Commit or stash them first. `--force` does not affect this: it only skips the output-directory prompt shown when `--dir` is omitted and `./suprsend/templates` doesn't exist. In non-interactive shells pass `--dir` or `--force`; otherwise the command exits 64 (invalid usage) without pulling anything.",
+		"skills:tip.a-overwrite": "Pull **deletes and recreates** the whole `<dir>/<slug>/` directory of every pulled template without asking, so local edits and local-only files inside it (e.g. a new variant) are lost. Commit or stash them first. `--force` does not affect this: it only skips the output-directory prompt shown when `--dir` is omitted and `./suprsend/templates` doesn't exist. In non-interactive shells pass `--dir` or `--force`; otherwise the command exits 64 (invalid usage) without pulling anything. If a template's mock data or variant order can't be fetched, the template is still reported `pulled`, with a warning in the result, and its directory is written without `mock_data.json` or `variant_order`.",
 		"skills:tip.b-mode":      "Defaults to the **live** mode. Use `--mode draft` to mirror the pending state instead.",
-		"skills:tip.c-state":     "Pull also records what it pulled in `<dir>/.suprsend-state.json`, per workspace, so the next push can tell what changed locally and what changed in the workspace since. Commit that file with the templates. The record is of the workspace's **draft**, which push compares with (a live pull fetches it too, four more requests per template), so a draft that differs from the live version you pulled isn't mistaken for a later change.",
+		"skills:tip.c-state":     "Pull also records what it pulled in `<dir>/.suprsend-state.json`, per API host and workspace, so the next push can tell what changed locally and what changed in the workspace since. Commit that file with the templates. The record is of the workspace's **draft**, which push compares with (a live pull fetches it too, four more requests per template), so a draft that differs from the live version you pulled isn't mistaken for a later change.",
 	},
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

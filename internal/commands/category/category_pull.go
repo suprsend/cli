@@ -14,16 +14,16 @@ import (
 
 var categoryPullCmd = &cobra.Command{
 	Use:   "pull",
-	Short: "Pull categories from a workspace",
+	Short: "Download preference categories and their translations to local files",
 	Long:  "Download preference categories and their translations from a workspace to local files. Writes `categories.json` and one `translations/<locale>.json` file per locale to the output directory (default `./suprsend/preference_categories`).",
-	Example: `  # Pull categories to default directory (suprsend/preference_categories/)
-  suprsend category pull
+	Example: `  # Pull categories (always pass --dir in scripts and agent shells)
+  suprsend category pull --dir ./suprsend/preference_categories
 
   # Pull to a custom directory
   suprsend category pull --dir ./my-categories
 
   # Pull draft categories
-  suprsend category pull --mode draft`,
+  suprsend category pull --dir ./suprsend/preference_categories --mode draft`,
 	Annotations: map[string]string{
 		"skills:tip.a-overwrite": "Pull overwrites the local `categories.json` and `translations/<locale>.json` files without asking, so commit or stash local edits first. `--force` does not affect overwriting: it only skips the output-directory prompt shown when `--dir` is omitted and `./suprsend/preference_categories` doesn't exist. In non-interactive shells pass `--dir` or `--force`; otherwise the command exits 64 (invalid usage) without pulling anything.",
 		"skills:tip.b-mode":      "Defaults to the **live** mode. Use `--mode draft` to mirror the pending state instead.",

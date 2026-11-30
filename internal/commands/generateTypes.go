@@ -61,7 +61,7 @@ var generateTypesPythonCmd = &cobra.Command{
 var generateTypesJavaCmd = &cobra.Command{
 	Use:   "java [flags]",
 	Short: "Generate Java types from JSON Schema",
-	Long:  "Generate Java type definitions from trigger payload schemas. Creates one Java file per linked schema in a package directory structure. Supports Lombok annotations with --lombok.",
+	Long:  "Generate Java type definitions from trigger payload schemas. Writes one file per workflow or event linked to a schema, named `<Name>Workflow.java` or `<Name>Event.java`, into the package's directory under the current directory (the default package `suprsend.types` gives `suprsend/types/`). There is no --output-file. Supports Lombok annotations with --lombok.",
 	Args:  cobra.ExactArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
@@ -69,10 +69,6 @@ var generateTypesJavaCmd = &cobra.Command{
 		mode, _ := cmd.Flags().GetString("mode")
 		lombok, _ := cmd.Flags().GetBool("lombok")
 		packageName, _ := cmd.Flags().GetString("package")
-		fileName, _ := cmd.Flags().GetString("output-file")
-		if fileName == "" {
-			return clierr.New("--output-file is required", clierr.CodeInvalidUsage)
-		}
 
 		// Generate output directory from package name
 		outputDir := filepath.Join(strings.ReplaceAll(packageName, ".", string(os.PathSeparator)))
@@ -351,7 +347,7 @@ func init() {
 
 	for _, cmd := range commonFlags {
 		cmd.Flags().StringP("workspace", "w", "", config.WorkspaceFlagHelp)
-		cmd.Flags().String("mode", "live", "Version mode: draft or live")
+		cmd.Flags().String("mode", "live", "Schema version to generate from: draft or live")
 		cmd.Flags().String("build-flags", "", "Flags to generate types in a certain way.")
 		cmd.Flags().MarkHidden("build-flags")
 	}
@@ -362,7 +358,10 @@ func init() {
 	// Java
 	generateTypesJavaCmd.Flags().Bool("lombok", false, "Add Lombok annotations to generated classes")
 	generateTypesJavaCmd.Flags().String("package", "suprsend.types", "Java package name for generated classes")
-	generateTypesJavaCmd.Flags().String("output-file", "SuprsendTypes.java", "Output file path for generated types")
+	// Java writes one file per type into the package's directory, so this
+	// flag never had an effect; it is kept so existing scripts don't break.
+	generateTypesJavaCmd.Flags().String("output-file", "", "Ignored")
+	generateTypesJavaCmd.Flags().MarkDeprecated("output-file", "it has no effect: Java types are written to <package as directories>/<Name>.java under the current directory")
 	generateTypesCmd.AddCommand(generateTypesJavaCmd)
 	// TypeScript
 	generateTypesTypeScriptCmd.Flags().Bool("zod", false, "Generate Zod schemas instead of plain TypeScript types")

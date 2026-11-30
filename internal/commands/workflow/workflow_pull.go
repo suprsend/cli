@@ -17,20 +17,20 @@ import (
 
 var workflowPullCmd = &cobra.Command{
 	Use:   "pull [<slug>]",
-	Short: "Pull workflows from SuprSend workspace to local",
+	Short: "Download workflows from a workspace to local files",
 	Long:  "Download workflow definitions from a workspace to local JSON files. Each workflow is saved as `<dir>/<slug>/workflow.json` (default dir `./suprsend/workflows`). Pass a slug as a positional argument or via --slug to pull a single workflow, or omit to pull all.",
-	Example: `  # Pull all workflows to default directory (suprsend/workflows/)
-  suprsend workflow pull
+	Example: `  # Pull all workflows (always pass --dir in scripts and agent shells)
+  suprsend workflow pull --dir ./suprsend/workflows
 
   # Pull a single workflow by slug
-  suprsend workflow pull welcome
+  suprsend workflow pull welcome --dir ./suprsend/workflows
 
-  # Pull to a custom directory using the flag form
-  suprsend workflow pull --slug welcome --dir ./my-workflows`,
+  # Pull the draft versions, using the flag form for the slug
+  suprsend workflow pull --slug welcome --dir ./my-workflows --mode draft`,
 	Annotations: map[string]string{
 		"skills:tip.a-overwrite": "Pull overwrites `<dir>/<slug>/workflow.json` for every pulled slug without asking, so commit or stash local edits first. `--force` does not affect overwriting: it only skips the output-directory prompt shown when `--dir` is omitted and `./suprsend/workflows` doesn't exist. In non-interactive shells pass `--dir` or `--force`; otherwise the command exits 64 (invalid usage) without pulling anything.",
 		"skills:tip.b-mode":      "Defaults to the **live** mode. Use `--mode draft` to mirror the pending state instead.",
-		"skills:tip.c-state":     "Pull also records what it pulled in `<dir>/.suprsend-state.json`, per workspace, so the next push can tell what changed locally and what changed in the workspace since. Commit that file with the workflows. The record is of the workspace's **draft** (one more request per workflow list, since push compares with the draft), so a draft that differs from the live version you pulled isn't mistaken for a later change.",
+		"skills:tip.c-state":     "Pull also records what it pulled in `<dir>/.suprsend-state.json`, per API host and workspace, so the next push can tell what changed locally and what changed in the workspace since. Commit that file with the workflows. The record is of the workspace's **draft** (one more request per workflow list, since push compares with the draft), so a draft that differs from the live version you pulled isn't mistaken for a later change.",
 	},
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

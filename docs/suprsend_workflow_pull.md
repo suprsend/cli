@@ -1,6 +1,6 @@
 ## suprsend workflow pull
 
-Pull workflows from SuprSend workspace to local
+Download workflows from a workspace to local files
 
 ### Synopsis
 
@@ -13,14 +13,14 @@ suprsend workflow pull [<slug>] [flags]
 ### Examples
 
 ```
-  # Pull all workflows to default directory (suprsend/workflows/)
-  suprsend workflow pull
+  # Pull all workflows (always pass --dir in scripts and agent shells)
+  suprsend workflow pull --dir ./suprsend/workflows
 
   # Pull a single workflow by slug
-  suprsend workflow pull welcome
+  suprsend workflow pull welcome --dir ./suprsend/workflows
 
-  # Pull to a custom directory using the flag form
-  suprsend workflow pull --slug welcome --dir ./my-workflows
+  # Pull the draft versions, using the flag form for the slug
+  suprsend workflow pull --slug welcome --dir ./my-workflows --mode draft
 ```
 
 ### Options
@@ -39,10 +39,10 @@ suprsend workflow pull [<slug>] [flags]
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
   -o, --output string          Output format: pretty, json, or yaml (default "pretty")
-      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile)
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
   -q, --quiet                  Suppress info and warning output (results and errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
   -w, --workspace string       Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 

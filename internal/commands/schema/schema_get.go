@@ -11,8 +11,8 @@ import (
 
 var schemaGetCmd = &cobra.Command{
 	Use:   "get [<slug>]",
-	Short: "Get schema details",
-	Long:  "Retrieve the full definition of a specific schema by its slug. Returns the JSON Schema object including type, properties, and validation rules. Use --mode to switch between draft and live versions.",
+	Short: "Print a schema record (its JSON Schema is under json_schema)",
+	Long:  "Print one schema record as the API returns it: `slug`, `name`, `description`, `is_enabled` and others, with the JSON Schema itself under `json_schema`. To push it back inline, pass only the `json_schema` value to `schema push --json`, not the whole record. Use --mode to switch between draft and live versions.",
 	Example: `  # Get a schema by slug (positional)
   suprsend schema get order-placed
 

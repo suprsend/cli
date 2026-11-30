@@ -105,7 +105,7 @@ type FlagValues struct {
 }
 
 // ProfileFlagHelp is the help text for the root --profile flag.
-const ProfileFlagHelp = "Profile to use, by `name` (default: $SUPRSEND_PROFILE, else the config file's active profile)"
+const ProfileFlagHelp = "Profile to use, by `name` (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values"
 
 func GetResolvedServiceToken(flagToken string, activeProfile Profile) (ConfigString, error) {
 	if flagToken != "" {

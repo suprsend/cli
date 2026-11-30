@@ -9,14 +9,14 @@ import (
 var worklowEnableCmd = &cobra.Command{
 	Use:   "enable [<slug>]",
 	Short: "Enable a workflow",
-	Long:  "Enable a workflow to make it active and ready to receive triggers. Pass the workflow slug as a positional argument or via --slug.",
+	Long:  "Enable a workflow so it runs when triggered. It takes effect at once, with no draft or commit step. Pass the workflow slug as a positional argument or via --slug.",
 	Example: `  # Enable a workflow by slug (positional)
   suprsend workflow enable welcome
 
   # Enable using the flag form
   suprsend workflow enable --slug welcome
 
-  # Dry run: see what would change without making changes
+  # Dry run: echo what the command would do, without calling the API
   suprsend workflow enable welcome --dry-run`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -48,6 +48,6 @@ var worklowEnableCmd = &cobra.Command{
 
 func init() {
 	worklowEnableCmd.Flags().StringP("slug", "g", "", "Workflow slug")
-	worklowEnableCmd.Flags().BoolP("dry-run", "n", false, "Report what would be changed without making any changes")
+	worklowEnableCmd.Flags().BoolP("dry-run", "n", false, "Report would-enable without calling the API (the slug is not checked)")
 	WorkflowCmd.AddCommand(worklowEnableCmd)
 }

@@ -15,16 +15,16 @@ import (
 
 var schemaPullCmd = &cobra.Command{
 	Use:   "pull [<slug>]",
-	Short: "Pull schemas",
+	Short: "Download schemas from a workspace to local files",
 	Long:  "Download schema definitions from a workspace to local JSON files. Each schema is saved as `<dir>/<slug>/schema.json` (slug, name, description, and `is_enabled`) plus `<dir>/<slug>/payload_schema.json` (the JSON Schema), default dir `./suprsend/schemas`. Pass a slug as a positional argument or via --slug to pull a single schema, or omit to pull all.",
-	Example: `  # Pull all schemas to default directory (suprsend/schemas/)
-  suprsend schema pull
+	Example: `  # Pull all schemas (always pass --dir in scripts and agent shells)
+  suprsend schema pull --dir ./suprsend/schemas
 
   # Pull a single schema by slug
-  suprsend schema pull order-placed
+  suprsend schema pull order-placed --dir ./suprsend/schemas
 
-  # Pull to a custom directory using the flag form
-  suprsend schema pull --slug order-placed --dir ./my-schemas`,
+  # Pull the draft version, using the flag form for the slug
+  suprsend schema pull --slug order-placed --dir ./my-schemas --mode draft`,
 	Annotations: map[string]string{
 		"skills:tip.a-overwrite": "Pull overwrites `<dir>/<slug>/schema.json` and `payload_schema.json` for every pulled slug without asking, so commit or stash local edits first. `--force` does not affect overwriting: it only skips the output-directory prompt shown when `--dir` is omitted and `./suprsend/schemas` doesn't exist. In non-interactive shells pass `--dir` or `--force`; otherwise the command exits 64 (invalid usage) without pulling anything.",
 		"skills:tip.b-mode":      "Defaults to the **live** mode. Use `--mode draft` to mirror the pending state instead.",

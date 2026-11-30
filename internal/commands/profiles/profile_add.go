@@ -23,8 +23,8 @@ var (
 
 var profilesAddCmd = &cobra.Command{
 	Use:   "add",
-	Short: "Add a new profile",
-	Long:  "Add a new profile to the configs. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
+	Short: "Add a profile (service token, API URLs, default workspace)",
+	Long:  "Add a profile (service token, API URLs and an optional default workspace) to the config file. With --name and --service-token it runs without prompts, and replaces a profile of the same name. Only the first profile added becomes the active one: for a later one run `suprsend profile use <name>` or pass --profile. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path, _ := cmd.Flags().GetString("config")
 
@@ -58,6 +58,7 @@ var profilesAddCmd = &cobra.Command{
 				addMgmntUrl = config.DefaultMgmntUrl
 			}
 
+			_, replaced := cfg.Profiles[addName]
 			cfg.Profiles[addName] = config.Profile{
 				BaseUrl:      config.ConfigString{Value: addBaseUrl},
 				MgmntUrl:     config.ConfigString{Value: addMgmntUrl},
@@ -67,7 +68,6 @@ var profilesAddCmd = &cobra.Command{
 			// The first profile becomes the active one, as in the prompted flow.
 			if cfg.ActiveProfile == "" {
 				cfg.ActiveProfile = addName
-				log.Infof("Set '%s' as the active profile", addName)
 			}
 
 			err := config.SaveProfileConfig(cfg, path)
@@ -76,7 +76,15 @@ var profilesAddCmd = &cobra.Command{
 				return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 			}
 
-			log.Infof("Profile %s added successfully", addName)
+			action := "added"
+			if replaced {
+				action = "replaced (a profile with this name already existed)"
+			}
+			if cfg.ActiveProfile == addName {
+				say(cmd, "Profile %q %s; it is the active profile.", addName, action)
+			} else {
+				say(cmd, "Profile %q %s; the active profile is still %q (run `suprsend profile use %s` to switch, or pass --profile %s).", addName, action, cfg.ActiveProfile, addName, addName)
+			}
 		} else {
 			if !utils.IsInputInteractive() {
 				return clierr.New("required flags missing (--name, --service-token), cannot prompt in non-interactive mode", clierr.CodeInvalidUsage)

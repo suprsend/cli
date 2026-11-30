@@ -12,7 +12,7 @@ import (
 var workflowDisableCmd = &cobra.Command{
 	Use:   "disable [<slug>]",
 	Short: "Disable a workflow",
-	Long:  "Disable a workflow to stop it from processing triggers. Pass the workflow slug as a positional argument or via --slug.",
+	Long:  "Disable a workflow so it stops running when triggered. It takes effect at once, with no draft or commit step. Pass the workflow slug as a positional argument or via --slug.",
 	Example: `  # Disable a workflow (prompts for confirmation in an interactive terminal;
   # when stdin is not a TTY, e.g. CI or an agent shell, it disables without asking)
   suprsend workflow disable welcome
@@ -20,7 +20,7 @@ var workflowDisableCmd = &cobra.Command{
   # Disable without confirmation prompt
   suprsend workflow disable welcome --force
 
-  # Dry run: see what would change without making changes
+  # Dry run: echo what the command would do, without calling the API
   suprsend workflow disable welcome --dry-run`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -64,7 +64,7 @@ var workflowDisableCmd = &cobra.Command{
 
 func init() {
 	workflowDisableCmd.Flags().StringP("slug", "g", "", "Workflow slug")
-	workflowDisableCmd.Flags().BoolP("dry-run", "n", false, "Report what would be changed without making any changes")
+	workflowDisableCmd.Flags().BoolP("dry-run", "n", false, "Report would-disable without calling the API (the slug is not checked)")
 	workflowDisableCmd.Flags().BoolP("force", "F", false, "Skip confirmation prompt")
 	WorkflowCmd.AddCommand(workflowDisableCmd)
 }

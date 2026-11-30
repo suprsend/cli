@@ -11,8 +11,8 @@ import (
 
 var workflowGetCmd = &cobra.Command{
 	Use:   "get [<slug>]",
-	Short: "Get workflow details",
-	Long:  "Retrieve detailed information for a specific workflow by its slug. Returns the full workflow definition including nodes, connections, and configuration. Use --mode to switch between draft and live versions.",
+	Short: "Print a workflow's definition",
+	Long:  "Print one workflow's definition as the API returns it: the same object `workflow pull` writes to `workflow.json` (its nodes are under `tree.nodes`). Use --mode to switch between draft and live versions.",
 	Example: `  # Get a workflow by slug (positional)
   suprsend workflow get welcome
 

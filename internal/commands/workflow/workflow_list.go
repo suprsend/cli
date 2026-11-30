@@ -16,7 +16,7 @@ import (
 var workflowListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List workflows for a workspace",
-	Long:  `List the workflows in a workspace: all of them unless --limit is given. Returns workflow slug, name, status, and version info. Use --mode to switch between draft and live versions.`,
+	Long:  `List the workflows in a workspace: all of them unless --limit is given. Returns each workflow's slug, name, description, is_enabled, status, category and tags. Use --mode to switch between draft and live versions.`,
 	Example: `  # List all workflows (live mode)
   suprsend workflow list
 

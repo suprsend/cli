@@ -12,7 +12,7 @@ import (
 
 var eventListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List events",
+	Short: "List the events in a workspace",
 	Long:  "List the events in a workspace: all of them unless --limit is given. Returns event names and their linked schema information.",
 	Annotations: map[string]string{
 		"skills:tip:output": "Use `-o json` for machine-readable JSON output, `-o yaml` for YAML. Default `-o pretty` outputs a human-friendly table.",

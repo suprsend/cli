@@ -17,18 +17,20 @@ import (
 
 var translationPushCmd = &cobra.Command{
 	Use:   "push",
-	Short: "Push translation files to a workspace",
-	Long:  "Upload local template translation JSON files to a workspace. Reads all .json files from the input directory and pushes them. Use --commit to also finalize the changes immediately.",
+	Short: "Upload template translation files to a workspace as drafts (--commit to go live)",
+	Long:  "Upload local template translation JSON files to a workspace. Reads all .json files from the input directory (default `./suprsend/translations`) and saves them as drafts; --json is used instead of the directory. --commit then publishes **every** draft translation change in the workspace, not only the files of this push; it is skipped when a file failed to push.",
 	Example: `  # Push translations from default directory
   suprsend translation push
 
   # Push and commit to live immediately
   suprsend translation push --commit
 
-  # Dry run: preview what would be pushed without making changes
+  # Dry run: check that the local files parse, without calling the API
   suprsend translation push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-result": "Push first lists the workspace's draft translation files and sends only the files whose content differs. Each file is reported on stdout as `created`, `updated`, `unchanged` (not sent) or `failed`; with `--commit`, a final `translations` line says `committed` or `unchanged`. With `-o json` the result is one JSON object with `items` and `counts`.",
+		"skills:tip.b-commit": "`--commit` publishes all pending draft translation files in the workspace, including ones someone else drafted. If any file of this push failed, nothing is committed and the command exits non-zero. The confirmation prompt only appears when stdin is a TTY: in non-interactive shells (CI, agents) the commit proceeds without asking, even without `-F`.",
+		"skills:tip.c-dryrun": "`--dry-run` makes no API calls: every local file that parses is reported `would-push`, including ones a real push would report `unchanged`, and the workspace is not checked.",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
@@ -139,7 +141,13 @@ var translationPushCmd = &cobra.Command{
 			return report.Finish(nil)
 		}
 
-		if commit {
+		// A commit publishes every draft translation file in the workspace,
+		// so it is skipped when a file of this push failed: going live with
+		// some of the files would be worse than going live with none.
+		if commit && len(failures) > 0 {
+			log.Warn("translations not committed: some files failed to push; fix them and run the command again")
+		}
+		if commit && len(failures) == 0 {
 			spinner := utils.NewSpinner("Committing translations...")
 			commitStatus, err := mgmntClient.FinalizeTranslation(workspace, commitMessage)
 			spinner.Stop("")
@@ -166,10 +174,10 @@ var translationPushCmd = &cobra.Command{
 
 func init() {
 	translationPushCmd.Flags().BoolP("commit", "c", false, "Promote changes from draft to live after pushing")
-	translationPushCmd.Flags().String("commit-message", "", "Message describing the changes being committed")
+	translationPushCmd.Flags().String("commit-message", "", "With --commit: message describing the changes being committed")
 	translationPushCmd.Flags().StringP("dir", "d", "", "Directory containing translation JSON files (default: ./suprsend/translations)")
-	translationPushCmd.Flags().StringP("json", "j", "", `Translations as a JSON object mapping locale codes (without .json extension) to their translation content objects, e.g. '{"en":{"key":"value"},"fr":{"key":"valeur"}}'`)
-	translationPushCmd.Flags().BoolP("dry-run", "n", false, "Report what would be pushed without making any changes")
+	translationPushCmd.Flags().StringP("json", "j", "", `Translations as a JSON object mapping translation file names without the .json extension to their content objects, e.g. '{"candidate.es":{"key":"valor"},"fr":{"key":"valeur"}}' pushes candidate.es.json and fr.json`)
+	translationPushCmd.Flags().BoolP("dry-run", "n", false, "Parse the local files and list them as would-push, without calling the API (no comparison with the workspace)")
 	translationPushCmd.Flags().BoolP("force", "F", false, "Skip confirmation prompt when --commit is set")
 	TranslationCmd.AddCommand(translationPushCmd)
 }

@@ -1,10 +1,10 @@
 ## suprsend translation commit
 
-Commit translation
+Publish all draft template translation changes to live
 
 ### Synopsis
 
-Promote template translation changes from draft to live mode. Finalizes all pending translation changes in the workspace.
+Promote template translation changes from draft to live mode. Publishes every pending draft translation file in the workspace at once; there is no per-file commit.
 
 ```
 suprsend translation commit [flags]
@@ -19,7 +19,7 @@ suprsend translation commit [flags]
   # Commit in the production workspace
   suprsend translation commit --workspace production
 
-  # Dry run: see what would be committed without making changes
+  # Dry run: echo what the command would do, without calling the API
   suprsend translation commit --dry-run
 ```
 
@@ -27,7 +27,7 @@ suprsend translation commit [flags]
 
 ```
       --commit-message string   Message describing the changes being committed
-  -n, --dry-run                 Report what would be committed without making any changes
+  -n, --dry-run                 Report would-commit without calling the API
   -F, --force                   Skip confirmation prompt
   -h, --help                    help for commit
 ```
@@ -38,14 +38,14 @@ suprsend translation commit [flags]
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
   -o, --output string          Output format: pretty, json, or yaml (default "pretty")
-      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile)
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
   -q, --quiet                  Suppress info and warning output (results and errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
   -w, --workspace string       Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 
 ### SEE ALSO
 
-* [suprsend translation](suprsend_translation.md)	 - Manage Translations
+* [suprsend translation](suprsend_translation.md)	 - Manage template translation files
 

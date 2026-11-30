@@ -22,8 +22,8 @@ type jsonCategoryInput struct {
 
 var categoryPushCmd = &cobra.Command{
 	Use:   "push",
-	Short: "Push categories to a workspace",
-	Long:  "Upload local preference categories and translations to a workspace. Reads `categories.json` and `translations/<locale>.json` from the input directory (default `./suprsend/preference_categories`). Categories are staged as a draft unless --commit is passed. Translation files (every locale except `en`) are pushed first and take effect immediately, with or without --commit.",
+	Short: "Replace a workspace's draft preference categories with the local file (--commit to go live)",
+	Long:  "Upload local preference categories and translations to a workspace. Reads `categories.json` and `translations/<locale>.json` from the input directory (default `./suprsend/preference_categories`). Categories are staged as a draft unless --commit is passed. A push replaces the whole draft tree: a category that is in the workspace but not in `categories.json` is removed (from live too with --commit). Translation files (every locale except `en`) are pushed first and take effect immediately, with or without --commit.",
 	Example: `  # Push from local files (default directory)
   suprsend category push
 
@@ -36,11 +36,12 @@ var categoryPushCmd = &cobra.Command{
   # Push categories inline via JSON
   suprsend category push --json '{"categories": {...}}'`,
 	Annotations: map[string]string{
-		"skills:tip.a-draft":   "Categories are written to the **draft** state. Run `suprsend category commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
-		"skills:tip.b-live":    "Translations are not drafted: every non-English `translations/<locale>.json` (or `translations` entry in `--json`) is pushed **live immediately**, with or without `--commit`, before the categories are pushed.",
-		"skills:tip.c-dryrun":  "`--dry-run` makes no API calls: it parses `categories.json` (or `--json`), lists the translation files without reading them, and reports counts. A malformed translation file is only caught by a real push. Nothing is validated server-side.",
-		"skills:tip.d-confirm": "The `--commit` confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) it proceeds without asking, even without `-F`.",
-		"skills:tip.e-result":  "The result lists each translation locale and then `preference_categories` as `updated` (saved as draft), `unchanged` (the draft already matches `categories.json`, so nothing was sent; with `--commit`, the draft already matched live), `committed` or `failed`. With `--commit` the push and the commit are one step on the server: if the commit is refused (a removed category is still used by an active workflow), exit code 1 and the draft is left as it was. If the draft changes in the workspace while the push runs, it fails with `api-conflict` and nothing is saved; run it again. Locales are `created`, `updated` or `unchanged` the same way, followed by a summary; with `-o json` it is one JSON object with `items` and `counts`.",
+		"skills:tip.a-draft":    "Categories are written to the **draft** state. Run `suprsend category commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
+		"skills:tip.ab-replace": "A push **replaces the whole draft tree**, it does not merge: any category in the workspace that is missing from `categories.json` is removed from the draft, and with `--commit` from live. Start from a fresh `category pull` and edit that file. The result line names what was removed (`removed from the draft, not in the file: ...`); `--dry-run` cannot show it. `--json` is used instead of the files in `--dir`.",
+		"skills:tip.b-live":     "Translations are not drafted: every non-English `translations/<locale>.json` (or `translations` entry in `--json`) is pushed **live immediately**, with or without `--commit`, before the categories are pushed.",
+		"skills:tip.c-dryrun":   "`--dry-run` makes no API calls: it parses `categories.json` (or `--json`), lists the translation files without reading them, and reports counts. A malformed translation file is only caught by a real push. Nothing is validated server-side.",
+		"skills:tip.d-confirm":  "The `--commit` confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) it proceeds without asking, even without `-F`.",
+		"skills:tip.e-result":   "The result lists each translation locale and then `preference_categories` as `created` or `updated` (saved as draft), `unchanged`, `committed` or `failed`. `unchanged` means nothing was sent: the draft already matches `categories.json` (with `--commit`, the draft already matched live), or the file matches live while the draft has other pending changes, which are then left alone and **not committed** even with `--commit` (the line says so; exit code 0). With `--commit` the push and the commit are one step on the server: if the commit is refused (a removed category is still used by an active workflow), exit code 1 and the draft is left as it was. If the draft changes in the workspace while the push runs, it fails with `api-conflict` and nothing is saved; run it again. The error code is `api-conflict`, or `api-validation-failed` for a refused commit, unless a locale failed in the same run: then it is `api-internal` and the reasons are in `details.failures`. Locales are `created`, `updated` or `unchanged` the same way, followed by a summary; with `-o json` it is one JSON object with `items` and `counts`.",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
@@ -224,9 +225,9 @@ func pluralIes(n int) string {
 func init() {
 	categoryPushCmd.Flags().StringP("dir", "d", "", "Directory containing category files (default: ./"+defaultCategoryDir+")")
 	categoryPushCmd.PersistentFlags().BoolP("commit", "c", false, "Promote changes from draft to live after pushing")
-	categoryPushCmd.PersistentFlags().String("commit-message", "", "Message describing the changes being committed")
+	categoryPushCmd.PersistentFlags().String("commit-message", "", "With --commit: message describing the changes being committed")
 	categoryPushCmd.Flags().StringP("json", "j", "", `Categories (and optional translations) as a JSON object. Required "categories" key holds the preference category structure. Optional "translations" key maps locale codes to objects with "sections" and "categories" keys, e.g. '{"categories":{"root_categories":[...]},"translations":{"es":{"sections":{"key":{"name":"...","description":"..."}},"categories":{"key":{"name":"...","description":"..."}}}}}'`)
-	categoryPushCmd.Flags().BoolP("dry-run", "n", false, "Report what would be pushed without making any changes")
+	categoryPushCmd.Flags().BoolP("dry-run", "n", false, "Parse categories.json and list the translation files, without calling the API (removed categories are not shown)")
 	categoryPushCmd.Flags().BoolP("force", "F", false, "Skip confirmation prompt when --commit is set")
 	CategoryCmd.AddCommand(categoryPushCmd)
 }

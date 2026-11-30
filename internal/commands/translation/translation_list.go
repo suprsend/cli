@@ -12,7 +12,7 @@ import (
 
 var translationListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List translations",
+	Short: "List the template translation files in a workspace",
 	Long:  "List the template translation files in a workspace: all of them unless --limit is given. Returns translation file names and metadata. Use --mode to switch between draft and live versions.",
 	Example: `  # List all translations (live mode)
   suprsend translation list

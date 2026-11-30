@@ -15,7 +15,7 @@ import (
 var templateListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List templates for a workspace",
-	Long:  `List the templates in a workspace: all of them unless --limit is given. Returns template slug, name, and enabled channel info. Use --mode to switch between draft and live versions.`,
+	Long:  `List the templates in a workspace: all of them unless --limit is given. Returns each template's slug, name, description, status, tags and enabled channels. Use --mode to switch between draft and live versions.`,
 	Example: `  # List all templates (live mode)
   suprsend template list
 
@@ -57,9 +57,9 @@ var templateListCmd = &cobra.Command{
 
 func init() {
 	templateListCmd.PersistentFlags().IntP("limit", "l", 0, utils.LimitFlagHelp("templates"))
-	templateListCmd.PersistentFlags().Int("offset", 0, "Offset the number of templates to list (default: 0)")
+	templateListCmd.PersistentFlags().Int("offset", 0, "Number of templates to skip for pagination")
 	templateListCmd.PersistentFlags().StringP("mode", "m", "live", "Version mode: draft or live")
-	templateListCmd.PersistentFlags().StringP("output", "o", "pretty", "Output Style (pretty, yaml, json)")
+	templateListCmd.PersistentFlags().StringP("output", "o", "pretty", "Output format: pretty, json, or yaml")
 	templateListCmd.SetHelpFunc(func(cmd *cobra.Command, args []string) {
 		cmd.Parent().HelpFunc()(cmd, args)
 	})

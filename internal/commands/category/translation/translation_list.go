@@ -10,7 +10,7 @@ import (
 
 var translationListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List preference translations",
+	Short: "List the locales that have preference category translations",
 	Long:  "List available translation locales for preference categories in a workspace. Returns the locale codes that have translations configured.",
 	Example: `  # List available translation locales
   suprsend category translation list

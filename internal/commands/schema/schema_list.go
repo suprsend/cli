@@ -12,8 +12,8 @@ import (
 
 var schemaListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List schemas",
-	Long:  `List the trigger payload schemas in a workspace: all of them unless --limit is given. Returns schema slug, name, and version info. Use --mode to switch between draft and live versions.`,
+	Short: "List the trigger payload schemas in a workspace",
+	Long:  `List the trigger payload schemas in a workspace: all of them unless --limit is given. Returns each schema's slug, name, description and is_enabled. Use --mode to switch between draft and live versions.`,
 	Example: `  # List all schemas (live mode)
   suprsend schema list
 

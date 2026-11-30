@@ -12,7 +12,7 @@ var removeName string
 var profileRemoveCmd = &cobra.Command{
 	Use:   "remove",
 	Short: "Remove a profile",
-	Long:  "Remove a profile from the configs. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
+	Long:  "Remove a profile from the config file. Removing the active profile leaves no active profile, unless one is named `default` (which then becomes active): run `suprsend profile use <name>` afterwards. A name that does not exist is not an error. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if removeName == "" {
 			removeName = promptForProfileName()
@@ -34,20 +34,19 @@ var profileRemoveCmd = &cobra.Command{
 		}
 
 		if _, exists := cfg.Profiles[removeName]; !exists {
-			log.Infof("Profile %q does not exist. Use the command 'suprsend profile list' to see all profiles.", removeName)
+			say(cmd, "Profile %q does not exist; nothing removed. Run `suprsend profile list` to see the profiles.", removeName)
 			return nil
 		}
 
 		delete(cfg.Profiles, removeName)
-		log.Printf("Profile %q has been removed.", removeName)
-
+		note := ""
 		if cfg.ActiveProfile == removeName {
 			if _, hasDefault := cfg.Profiles["default"]; hasDefault {
 				cfg.ActiveProfile = "default"
-				log.Warn("Active profile was removed. Falling back to 'default'.")
+				note = " It was the active profile; \"default\" is active now."
 			} else {
 				cfg.ActiveProfile = ""
-				log.Warn("Active profile was removed. No active profile set.")
+				note = " It was the active profile, so no profile is active now: run `suprsend profile use <name>`."
 			}
 		}
 
@@ -55,6 +54,7 @@ var profileRemoveCmd = &cobra.Command{
 			log.WithError(err).Error("Failed to save")
 			return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 		}
+		say(cmd, "Profile %q removed.%s", removeName, note)
 		return nil
 	},
 }

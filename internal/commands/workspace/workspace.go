@@ -6,8 +6,8 @@ import (
 
 var WorkspaceCmd = &cobra.Command{
 	Use:   "workspace",
-	Short: "Manage workspaces",
-	Long:  "Manage SuprSend workspaces. Workspaces isolate notification resources (templates, workflows, categories) and can run in sandbox or live mode.",
+	Short: "List the workspaces a service token can reach",
+	Long:  "Workspaces isolate notification resources (workflows, templates, schemas, events, categories, translations); most commands act on one, chosen with `-w`. The only subcommand is `list`: workspaces are created in the dashboard, not by the CLI.",
 	Example: `  suprsend workspace list
   suprsend workspace list --limit 5
   suprsend workspace list --output json`,

@@ -49,8 +49,8 @@ var profileUseCmd = &cobra.Command{
 		}
 
 		if _, exists := cfg.Profiles[useName]; !exists {
-			log.Infof("Profile %q does not exist. Use the command 'suprsend profile list' to see all profiles.", useName)
-			return clierr.New(fmt.Sprintf("profile %q does not exist", useName), clierr.CodeUnknown)
+			return clierr.New(fmt.Sprintf("profile %q does not exist", useName), clierr.CodeConfigInvalid).
+				WithHint("run `suprsend profile list` to see the profiles")
 		}
 
 		cfg.ActiveProfile = useName
@@ -60,7 +60,7 @@ var profileUseCmd = &cobra.Command{
 			return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 		}
 
-		log.Infof("Active profile set to %q.", useName)
+		say(cmd, "Active profile set to %q.", useName)
 		return nil
 	},
 }

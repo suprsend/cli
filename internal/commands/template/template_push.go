@@ -310,8 +310,8 @@ func warnDroppedMockData(slug string, sent, stored map[string]any) {
 
 var templatePushCmd = &cobra.Command{
 	Use:   "push [<slug>]",
-	Short: "Push templates and their variants from local to SuprSend workspace",
-	Long:  "Push templates and their variants from local to SuprSend workspace. Pass a slug as a positional argument or via --slug to push a single template, or omit to push all.\n\n" + templateLayoutHelp,
+	Short: "Upload local template files to a workspace as drafts (--commit to go live)",
+	Long:  "Upload local templates (fields, variants, mock data and variant order) to a workspace's draft. Pass a slug as a positional argument or via --slug to push a single template, or omit to push all. Push only creates and updates: deleting a variant directory, `mock_data.json` or a template directory locally does not remove it from the workspace.\n\n" + templateLayoutHelp,
 	Example: `  # Push all templates from default directory
   suprsend template push
 
@@ -321,15 +321,15 @@ var templatePushCmd = &cobra.Command{
   # Commit only the variants that pass validation
   suprsend template push welcome-email --commit --skip-invalid
 
-  # Dry run: preview what would be pushed without making changes
+  # Dry run: check that the local files parse, without calling the API
   suprsend template push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-draft":   "Push writes to the **draft** state. Run `suprsend template commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
-		"skills:tip.b-dryrun":  "`--dry-run` makes no API calls: it only reads the local template directories and reports the variants and channels that would be pushed. Nothing is validated server-side.",
+		"skills:tip.b-dryrun":  "`--dry-run` makes no API calls: it only reads the local template directories and reports every template as `would-push` (`would-commit` with `--commit`) with its count of local variants. It does not compare with the workspace, so it cannot say what a real run would send, skip or refuse, and it does not check that the workspace exists. Nothing is validated server-side.",
 		"skills:tip.c-invalid": "With `--commit`, all changed variants are committed together, and one invalid variant fails the commit. `--skip-invalid` runs a pre-commit validation and commits only the variants that pass; the skipped ones are listed in the result. If every changed variant fails, nothing is committed and push exits non-zero; if nothing changed, the template is reported as `unchanged`.",
 		"skills:tip.d-confirm": "The `--commit` confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) it proceeds without asking; `-F/--force` skips it on a TTY too.",
-		"skills:tip.e-result":  "Each template is reported on stdout as `created`, `updated` (the detail names the parts sent, such as `email/default` or `mock data`), `unchanged` (nothing differed from the workspace's draft, so nothing was sent; with `--commit`, the draft already matched live), `skipped` (see the state tip), `committed` or `failed`, followed by a summary; with `-o json` the result is one JSON object with `items` and `counts`.",
-		"skills:tip.f-state":   "A template is pushed in parts: its fields (name, description, tags, enabled_channels), each variant, mock data and variant order, and only the parts that differ from the workspace's draft are sent. Pull and push keep `.suprsend-state.json` in the templates directory (commit it with the files): what each part looked like, per workspace, at the last pull or push. A part changed only in the workspace since then (say, a variant edited in the dashboard) is skipped rather than overwritten, and named in the detail; with `--commit` that is an error, so nobody else's draft goes live unseen. For the same reason `--commit` fails when the workspace's draft has a variant that isn't in your files and is new or differs from live (a commit publishes the whole draft): pull with `--mode draft` to review it, or pass `--overwrite` to commit it as it is (the result names it). A part changed on both sides fails the template as a conflict (code `api-conflict`) before anything is sent. Pull again to get the workspace's version, or pass `--overwrite` to push your copy anyway. Without a record for that workspace, every part that differs is sent. A pull takes the live version by default, while push compares with the draft. Parts whose draft differed from live at the pull are someone's pending work: push leaves them alone and names them in the detail, a local edit to one fails as a conflict, and `--commit` does not publish them (with nothing else to send the template is `unchanged, not committed`; with other parts to send it fails). Pull with `--mode draft` to work on the draft, or pass `--overwrite` to replace it.",
+		"skills:tip.e-result":  "Each template is reported on stdout as `created`, `updated` (the detail names the parts sent, such as `email/default` or `mock data`), `unchanged` (nothing differed from the workspace's draft, so nothing was sent; with `--commit`, either the draft already matched live, or the detail starts `not committed:` and nothing went live, see the state tip), `skipped` (see the state tip), `committed` or `failed`, followed by a summary; with `-o json` the result is one JSON object with `items` and `counts`.",
+		"skills:tip.f-state":   "A template is pushed in parts: its fields (name, description, tags, enabled_channels), each variant, mock data and variant order, and only the parts that differ from the workspace's draft are sent. Pull and push keep `.suprsend-state.json` in the templates directory (commit it with the files): what each part looked like, per API host and workspace, at the last pull or push. A part changed only in the workspace since then (say, a variant edited in the dashboard) is skipped rather than overwritten, and named in the detail; with `--commit` that is an error, so nobody else's draft goes live unseen. For the same reason `--commit` fails when the workspace's draft has a variant that isn't in your files and is new or differs from live (a commit publishes the whole draft): pull with `--mode draft` to review it, or pass `--overwrite` to commit it as it is (the result names it). A part changed on both sides fails the template as a conflict (code `api-conflict`) before anything is sent. Pull again to get the workspace's version, or pass `--overwrite` to push your copy anyway. Without a record for that workspace, every part that differs is sent. A pull takes the live version by default, while push compares with the draft. Parts whose draft differed from live at the pull are someone's pending work: push leaves them alone and names them in the detail, a local edit to one fails as a conflict, and `--commit` does not publish them (with nothing else to send the template is `unchanged, not committed`; with other parts to send it fails). Pull with `--mode draft` to work on the draft, or pass `--overwrite` to replace it.",
 	},
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -488,11 +488,11 @@ func readTemplateVariants(templateDir string) ([]map[string]any, error) {
 func init() {
 	templatePushCmd.PersistentFlags().StringP("dir", "d", "", "Input directory for templates (default: ./suprsend/templates)")
 	templatePushCmd.PersistentFlags().BoolP("commit", "c", false, "Commit the pushed templates to live")
-	templatePushCmd.PersistentFlags().String("commit-message", "", "Commit message describing the changes")
+	templatePushCmd.PersistentFlags().String("commit-message", "", "With --commit: commit message describing the changes")
 	templatePushCmd.PersistentFlags().StringP("slug", "g", "", "Slug of a specific template to push")
 	templatePushCmd.PersistentFlags().BoolP("force", "F", false, "Skip the confirmation prompt for --commit")
 	templatePushCmd.PersistentFlags().Bool("skip-invalid", false, "With --commit: commit only the variants that pass pre-commit validation and list the ones skipped")
-	templatePushCmd.PersistentFlags().BoolP("dry-run", "n", false, "Report what would be pushed without making any changes")
+	templatePushCmd.PersistentFlags().BoolP("dry-run", "n", false, "Read the local files and list every template as would-push, without calling the API (no comparison with the workspace)")
 	templatePushCmd.PersistentFlags().Bool("overwrite", false, "Push your copy of each part even when the workspace's version changed since the last pull or push, replacing that change")
 	TemplateCmd.AddCommand(templatePushCmd)
 }

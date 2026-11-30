@@ -4,7 +4,7 @@ List templates for a workspace
 
 ### Synopsis
 
-List the templates in a workspace: all of them unless --limit is given. Returns template slug, name, and enabled channel info. Use --mode to switch between draft and live versions.
+List the templates in a workspace: all of them unless --limit is given. Returns each template's slug, name, description, status, tags and enabled channels. Use --mode to switch between draft and live versions.
 
 ```
 suprsend template list [flags]
@@ -29,8 +29,8 @@ suprsend template list [flags]
   -h, --help            help for list
   -l, --limit int       Maximum number of templates to return (default: all)
   -m, --mode string     Version mode: draft or live (default "live")
-      --offset int      Offset the number of templates to list (default: 0)
-  -o, --output string   Output Style (pretty, yaml, json) (default "pretty")
+      --offset int      Number of templates to skip for pagination
+  -o, --output string   Output format: pretty, json, or yaml (default "pretty")
 ```
 
 ### Options inherited from parent commands
@@ -38,10 +38,10 @@ suprsend template list [flags]
 ```
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
-      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile)
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
   -q, --quiet                  Suppress info and warning output (results and errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
   -w, --workspace string       Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 

@@ -1,6 +1,6 @@
 ## suprsend category pull
 
-Pull categories from a workspace
+Download preference categories and their translations to local files
 
 ### Synopsis
 
@@ -13,14 +13,14 @@ suprsend category pull [flags]
 ### Examples
 
 ```
-  # Pull categories to default directory (suprsend/preference_categories/)
-  suprsend category pull
+  # Pull categories (always pass --dir in scripts and agent shells)
+  suprsend category pull --dir ./suprsend/preference_categories
 
   # Pull to a custom directory
   suprsend category pull --dir ./my-categories
 
   # Pull draft categories
-  suprsend category pull --mode draft
+  suprsend category pull --dir ./suprsend/preference_categories --mode draft
 ```
 
 ### Options
@@ -38,10 +38,10 @@ suprsend category pull [flags]
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
   -o, --output string          Output format: pretty, json, or yaml (default "pretty")
-      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile)
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
   -q, --quiet                  Suppress info and warning output (results and errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
   -w, --workspace string       Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 

@@ -80,10 +80,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Node 24 + setup-node@v6 is what npm documents for trusted publishing.
-      # Older combos (Node 20 + setup-node@v4 ship npm 10.x) sign the provenance
-      # but don't perform the OIDC token exchange, so publishes 404 against the
-      # setup-node placeholder _authToken. See
+      # npm trusted publishing needs Node 24: Node 20 ships npm 10.x, which
+      # signs the provenance but doesn't perform the OIDC token exchange, so
+      # the publish 404s. No NODE_AUTH_TOKEN is set on purpose, and since v7
+      # setup-node no longer exports a placeholder one. See
       # https://docs.npmjs.com/trusted-publishers#supported-cicd-providers
       - name: Set up Node.js
         uses: actions/setup-node@v7

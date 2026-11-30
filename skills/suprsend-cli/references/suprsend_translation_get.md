@@ -1,8 +1,8 @@
 # suprsend translation get
 
-Get a single translation file
+Print one template translation file (strings are under content)
 
-Retrieve a single template translation from a workspace by filename. Pass the filename as a positional argument or via --slug. Returns the translation's content (the localized string map). Use --mode to switch between draft and live versions.
+Retrieve a single template translation from a workspace by filename. Pass the filename as a positional argument or via --slug. Returns an object with `locale`, `filename`, `version_no`, `version_status`, `action` and `content`; the localized strings are under `content`, so a file to push must hold only that value, not the whole object. Use --mode to switch between draft and live versions.
 
 ```
 suprsend translation get [<filename>] [flags]
@@ -42,9 +42,10 @@ suprsend translation get [<filename>] [flags]
 ```
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
-  -q, --quiet                  Suppress info/warn output (errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
-  -w, --workspace string       Workspace name (e.g., staging, production) (default "staging")
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
+  -q, --quiet                  Suppress info and warning output (results and errors are still shown)
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
+  -w, --workspace string       Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 

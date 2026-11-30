@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sabouaram/cobra_ui"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/suprsend/cli/internal/clierr"
@@ -19,19 +18,22 @@ var (
 	addBaseUrl      string
 	addMgmntUrl     string
 	addServiceToken string
+	addWorkspace    string
 )
 
 var profilesAddCmd = &cobra.Command{
 	Use:   "add",
-	Short: "Add a new profile",
-	Long:  "Add a new profile to the configs. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
+	Short: "Add a profile (service token, API URLs, default workspace)",
+	Long:  "Add a profile (service token, API URLs and an optional default workspace) to the config file. With --name and --service-token it runs without prompts, and replaces a profile of the same name. Only the first profile added becomes the active one: for a later one run `suprsend profile use <name>` or pass --profile. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path, _ := cmd.Flags().GetString("config")
 
-		cfg, path, err := EnsureConfig(path)
+		cfg, path, err := EnsureConfig(path, addName != "" && addServiceToken != "")
 		if err != nil {
-			log.WithError(err).Error("Failed to load or create config")
 			return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
+		}
+		if addWorkspace, err = normalizeProfileWorkspace(addWorkspace); err != nil {
+			return err
 		}
 
 		if addName != "" && addServiceToken != "" {
@@ -56,10 +58,16 @@ var profilesAddCmd = &cobra.Command{
 				addMgmntUrl = config.DefaultMgmntUrl
 			}
 
+			_, replaced := cfg.Profiles[addName]
 			cfg.Profiles[addName] = config.Profile{
 				BaseUrl:      config.ConfigString{Value: addBaseUrl},
 				MgmntUrl:     config.ConfigString{Value: addMgmntUrl},
 				ServiceToken: config.ConfigString{Value: addServiceToken},
+				Workspace:    config.ConfigString{Value: addWorkspace},
+			}
+			// The first profile becomes the active one, as in the prompted flow.
+			if cfg.ActiveProfile == "" {
+				cfg.ActiveProfile = addName
 			}
 
 			err := config.SaveProfileConfig(cfg, path)
@@ -68,12 +76,20 @@ var profilesAddCmd = &cobra.Command{
 				return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 			}
 
-			log.Infof("Profile %s added successfully", addName)
+			action := "added"
+			if replaced {
+				action = "replaced (a profile with this name already existed)"
+			}
+			if cfg.ActiveProfile == addName {
+				say(cmd, "Profile %q %s; it is the active profile.", addName, action)
+			} else {
+				say(cmd, "Profile %q %s; the active profile is still %q (run `suprsend profile use %s` to switch, or pass --profile %s).", addName, action, cfg.ActiveProfile, addName, addName)
+			}
 		} else {
 			if !utils.IsInputInteractive() {
 				return clierr.New("required flags missing (--name, --service-token), cannot prompt in non-interactive mode", clierr.CodeInvalidUsage)
 			}
-			runAddInteractive(cfg, path)
+			return runAddInteractive(cmd, cfg, path)
 		}
 		return nil
 	},
@@ -84,15 +100,15 @@ func init() {
 	profilesAddCmd.Flags().StringVar(&addBaseUrl, "base-url", "", "Base URL (default: "+config.DefaultBaseUrl+")")
 	profilesAddCmd.Flags().StringVar(&addMgmntUrl, "mgmnt-url", "", "Management URL (default: "+config.DefaultMgmntUrl+")")
 	profilesAddCmd.Flags().StringVar(&addServiceToken, "service-token", "", "Service token (required)")
+	profilesAddCmd.Flags().StringVar(&addWorkspace, "workspace", "", "Default workspace for commands run with this profile (used when -w and SUPRSEND_WORKSPACE are not set)")
 	ProfileCmd.AddCommand(profilesAddCmd)
 }
 
-func runAddInteractive(cfg *config.ProfileConfig, path string) {
-	ui := cobra_ui.New()
-	var questions []cobra_ui.Question
+func runAddInteractive(cmd *cobra.Command, cfg *config.ProfileConfig, path string) error {
+	var questions []question
 
 	if addName == "" {
-		questions = append(questions, cobra_ui.Question{
+		questions = append(questions, question{
 			Text: "Name: ",
 			Handler: func(s string) error {
 				s = cleanInput(s)
@@ -109,7 +125,7 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 	}
 
 	if addServiceToken == "" {
-		questions = append(questions, cobra_ui.Question{
+		questions = append(questions, question{
 			Text: "Service Token: ",
 			Handler: func(s string) error {
 				s = cleanInput(s)
@@ -122,13 +138,12 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 		})
 	}
 
-	// URL prompts. cobra_ui has no native "default value" support, so we
-	// embed the default in the prompt text and let the handler treat
-	// empty input as "accept the default". Typed URL is validated and
+	// URL prompts embed the default in the prompt text, and the handler
+	// treats empty input as "accept the default". Typed URL is validated and
 	// stored. The same flow covers BYOC, staging / pre-prod / dev — any
 	// non-default endpoint works the same way.
 	if addBaseUrl == "" {
-		questions = append(questions, cobra_ui.Question{
+		questions = append(questions, question{
 			Text: fmt.Sprintf("Base URL [%s]: ", config.DefaultBaseUrl),
 			Handler: func(s string) error {
 				s = cleanInput(s)
@@ -146,7 +161,7 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 		})
 	}
 	if addMgmntUrl == "" {
-		questions = append(questions, cobra_ui.Question{
+		questions = append(questions, question{
 			Text: fmt.Sprintf("Management URL [%s]: ", config.DefaultMgmntUrl),
 			Handler: func(s string) error {
 				s = cleanInput(s)
@@ -164,18 +179,26 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 		})
 	}
 
-	if len(questions) > 0 {
-		ui.SetQuestions(questions)
-		ui.RunInteractiveUI()
+	if addWorkspace == "" {
+		questions = append(questions, question{
+			Text: fmt.Sprintf("Default workspace [%s]: ", config.DefaultWorkspace),
+			Handler: func(s string) error {
+				ws, err := normalizeProfileWorkspace(cleanInput(s))
+				addWorkspace = ws
+				return err
+			},
+		})
+	}
+
+	if err := ask(questions); err != nil {
+		return clierr.Wrap(err, clierr.CodeInvalidUsage, "")
 	}
 
 	if addName == "" {
-		log.Error("Profile name is required")
-		return
+		return clierr.New("profile name is required", clierr.CodeInvalidUsage)
 	}
 	if addServiceToken == "" {
-		log.Error("Service token is required")
-		return
+		return clierr.New("service token is required", clierr.CodeInvalidUsage)
 	}
 
 	fmt.Println("\n Profile Summary:")
@@ -183,14 +206,16 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 	fmt.Printf("   Service Token: [HIDDEN]\n")
 	fmt.Printf("   Base URL: %s\n", addBaseUrl)
 	fmt.Printf("   Management URL: %s\n", addMgmntUrl)
+	if addWorkspace != "" {
+		fmt.Printf("   Default workspace: %s\n", addWorkspace)
+	}
 
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		fmt.Print("\n Add this profile? (Y/n): ")
 		response, err := reader.ReadString('\n')
 		if err != nil {
-			log.WithError(err).Error("Failed to read input")
-			return
+			return clierr.Wrap(err, clierr.CodeInvalidUsage, "failed to read the answer")
 		}
 
 		response = strings.ToLower(strings.TrimSpace(response))
@@ -198,29 +223,33 @@ func runAddInteractive(cfg *config.ProfileConfig, path string) {
 			break
 		}
 		if response == "n" || response == "no" || response == "" {
-			log.Infof("Profile creation cancelled")
-			return
+			say(cmd, "Profile creation cancelled; nothing was saved.")
+			return nil
 		}
 
-		log.Infof(" Please enter 'y' for yes or 'n' for no")
+		fmt.Println(" Please enter 'y' for yes or 'n' for no")
 	}
 
 	if cfg.ActiveProfile == "" {
 		cfg.ActiveProfile = addName
-		log.Infof("Set '%s' as the active profile", addName)
 	}
 
 	cfg.Profiles[addName] = config.Profile{
 		BaseUrl:      config.ConfigString{Value: addBaseUrl},
 		MgmntUrl:     config.ConfigString{Value: addMgmntUrl},
 		ServiceToken: config.ConfigString{Value: addServiceToken},
+		Workspace:    config.ConfigString{Value: addWorkspace},
 	}
 
 	err := config.SaveProfileConfig(cfg, path)
 	if err != nil {
-		log.WithError(err).Error("Failed to save config")
-		return
+		return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 	}
 
-	log.Infof("Profile %s added successfully!\n", addName)
+	if cfg.ActiveProfile == addName {
+		say(cmd, "Profile %q added; it is the active profile.", addName)
+	} else {
+		say(cmd, "Profile %q added; the active profile is still %q (run `suprsend profile use %s` to switch).", addName, cfg.ActiveProfile, addName)
+	}
+	return nil
 }

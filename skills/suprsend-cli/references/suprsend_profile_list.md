@@ -2,7 +2,7 @@
 
 List all profiles
 
-List all profiles from the config. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.
+List the profiles in the config file: name, whether it is the active one, URLs, default workspace and a masked service token. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.
 
 ```
 suprsend profile list [flags]
@@ -24,8 +24,9 @@ suprsend profile list [flags]
 ```
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
-  -q, --quiet                  Suppress info/warn output (errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
+  -q, --quiet                  Suppress info and warning output (results and errors are still shown)
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
 ```
 

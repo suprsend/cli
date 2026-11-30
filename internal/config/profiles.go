@@ -12,6 +12,8 @@ type Profile struct {
 	BaseUrl      ConfigString `yaml:"base_url"`
 	MgmntUrl     ConfigString `yaml:"mgmnt_url"`
 	ServiceToken ConfigString `yaml:"service_token"`
+	// Workspace is the default workspace for this profile's commands.
+	Workspace ConfigString `yaml:"workspace,omitempty"`
 }
 
 type ProfileConfig struct {
@@ -55,6 +57,11 @@ func SaveProfileConfig(cfg *ProfileConfig, path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	// The file holds service tokens. WriteFile applies the mode only when
+	// it creates the file, so a file an older version wrote as 0644 is
+	// tightened here.
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
 }
-

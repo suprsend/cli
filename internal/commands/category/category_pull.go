@@ -14,16 +14,16 @@ import (
 
 var categoryPullCmd = &cobra.Command{
 	Use:   "pull",
-	Short: "Pull categories from a workspace",
+	Short: "Download preference categories and their translations to local files",
 	Long:  "Download preference categories and their translations from a workspace to local files. Writes `categories.json` and one `translations/<locale>.json` file per locale to the output directory (default `./suprsend/preference_categories`).",
-	Example: `  # Pull categories to default directory (suprsend/preference_categories/)
-  suprsend category pull
+	Example: `  # Pull categories (always pass --dir in scripts and agent shells)
+  suprsend category pull --dir ./suprsend/preference_categories
 
   # Pull to a custom directory
   suprsend category pull --dir ./my-categories
 
   # Pull draft categories
-  suprsend category pull --mode draft`,
+  suprsend category pull --dir ./suprsend/preference_categories --mode draft`,
 	Annotations: map[string]string{
 		"skills:tip.a-overwrite": "Pull overwrites the local `categories.json` and `translations/<locale>.json` files without asking, so commit or stash local edits first. `--force` does not affect overwriting: it only skips the output-directory prompt shown when `--dir` is omitted and `./suprsend/preference_categories` doesn't exist. In non-interactive shells pass `--dir` or `--force`; otherwise the command exits 64 (invalid usage) without pulling anything.",
 		"skills:tip.b-mode":      "Defaults to the **live** mode. Use `--mode draft` to mirror the pending state instead.",
@@ -52,23 +52,22 @@ var categoryPullCmd = &cobra.Command{
 			}
 		}
 		if err := ensureOutputDirectory(outputDir); err != nil {
-			log.Errorf("Error with output directory: %v", err)
 			return clierr.Wrap(err, clierr.CodeFileNotFound, "")
 		}
+		report := utils.NewReport("category pull", workspace, false)
 		spinner := utils.NewSpinner("Loading...")
 
 		mgmntClient := utils.GetSuprSendMgmntClient()
 		categories, err := mgmntClient.ListCategories(workspace, mode)
+		spinner.Stop("")
 		if err != nil {
-			log.WithError(err).Error("Couldn't fetch categories")
-			return clierr.Wrap(err, clierr.CodeAPIInternal, "")
+			return report.Finish(clierr.Wrap(err, clierr.CodeAPIInternal, ""))
 		}
 		filePath := filepath.Join(outputDir, "categories.json")
-		spinner.Stop(fmt.Sprintf("Pulled categories from %s", workspace))
-		err = writeCategoriesFile(categories, filePath)
-		if err != nil {
-			log.WithError(err).Error("Couldn't write categories to file")
-			return clierr.Wrap(err, clierr.CodeFileParseFailed, "")
+		if err := writeCategoriesFile(categories, filePath); err != nil {
+			err = clierr.Wrap(err, clierr.CodeFileParseFailed, "")
+			report.Fail("preference_categories", err)
+			return report.Finish(err)
 		}
 
 		totalSections := 0
@@ -79,17 +78,13 @@ var categoryPullCmd = &cobra.Command{
 				totalCategories += len(s.Categories)
 			}
 		}
-		log.Info("=== Category Pull Summary ===")
-		log.Infof("Sections: %d", totalSections)
-		log.Infof("Categories: %d", totalCategories)
-		log.Infof("Written to: %s", filePath)
+		report.Add("preference_categories", utils.StatusPulled, fmt.Sprintf("%d section%s, %d categor%s", totalSections, pluralS(totalSections), totalCategories, pluralIes(totalCategories)))
 
 		translationDir := filepath.Join(outputDir, "translations")
-		if err := translation.PullTranslations(workspace, translationDir, force); err != nil {
-			return clierr.Wrap(err, clierr.CodeAPIInternal, "")
+		if err := translation.PullTranslations(report, workspace, translationDir, force); err != nil {
+			return report.Finish(clierr.Wrap(err, clierr.CodeAPIInternal, ""))
 		}
-
-		return nil
+		return report.Finish(nil)
 	},
 }
 

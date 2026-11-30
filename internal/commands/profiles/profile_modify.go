@@ -3,7 +3,6 @@ package profiles
 import (
 	"fmt"
 
-	"github.com/sabouaram/cobra_ui"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/suprsend/cli/internal/clierr"
@@ -16,19 +15,23 @@ var (
 	modifyBaseUrl      string
 	modifyMgmntUrl     string
 	modifyServiceToken string
+	modifyWorkspace    string
 )
 
 var profilesModifyCmd = &cobra.Command{
 	Use:   "modify",
-	Short: "Modify a profile",
-	Long:  "Modify a profile in the configs. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
+	Short: "Change a profile's token, URLs or default workspace",
+	Long:  "Change a stored profile's service token, URLs or default workspace. Only the flags you pass are changed. With --name and at least one field it runs without prompts. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path, _ := cmd.Flags().GetString("config")
 
-		cfg, path, err := EnsureConfig(path)
+		cfg, path, err := EnsureConfig(path, false)
 		if err != nil {
-			log.WithError(err).Error("Failed to load or create config")
 			return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
+		}
+		workspaceSet := cmd.Flags().Changed("workspace")
+		if modifyWorkspace, err = normalizeProfileWorkspace(modifyWorkspace); err != nil {
+			return err
 		}
 		if modifyName != "" {
 			if _, exists := cfg.Profiles[modifyName]; !exists {
@@ -36,7 +39,7 @@ var profilesModifyCmd = &cobra.Command{
 			}
 		}
 
-		if modifyName != "" && modifyServiceToken != "" {
+		if modifyName != "" && (modifyServiceToken != "" || modifyBaseUrl != "" || modifyMgmntUrl != "" || workspaceSet) {
 			selectedProfile := cfg.Profiles[modifyName]
 
 			if modifyBaseUrl != "" {
@@ -53,7 +56,12 @@ var profilesModifyCmd = &cobra.Command{
 				}
 				selectedProfile.MgmntUrl.Value = normalized
 			}
-			selectedProfile.ServiceToken.Value = modifyServiceToken
+			if modifyServiceToken != "" {
+				selectedProfile.ServiceToken.Value = modifyServiceToken
+			}
+			if workspaceSet {
+				selectedProfile.Workspace.Value = modifyWorkspace
+			}
 
 			cfg.Profiles[modifyName] = selectedProfile
 
@@ -63,12 +71,12 @@ var profilesModifyCmd = &cobra.Command{
 				return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 			}
 
-			log.Infof("Profile %s modified successfully", modifyName)
+			say(cmd, "Profile %q modified.", modifyName)
 		} else {
 			if !utils.IsInputInteractive() {
-				return clierr.New("required flags missing (--name, --service-token), cannot prompt in non-interactive mode", clierr.CodeInvalidUsage)
+				return clierr.New("required flags missing (--name and a field to change), cannot prompt in non-interactive mode", clierr.CodeInvalidUsage)
 			}
-			runModifyInteractive(cfg, path)
+			return runModifyInteractive(cmd, cfg, path, workspaceSet)
 		}
 		return nil
 	},
@@ -76,27 +84,28 @@ var profilesModifyCmd = &cobra.Command{
 
 func init() {
 	profilesModifyCmd.Flags().StringVar(&modifyName, "name", "", "Name of the profile to modify")
-	profilesModifyCmd.Flags().StringVar(&modifyBaseUrl, "base-url", "", "Base URL (default: "+config.DefaultBaseUrl+")")
-	profilesModifyCmd.Flags().StringVar(&modifyMgmntUrl, "mgmnt-url", "", "Management URL (default: "+config.DefaultMgmntUrl+")")
-	profilesModifyCmd.Flags().StringVar(&modifyServiceToken, "service-token", "", "Service Token")
+	profilesModifyCmd.Flags().StringVar(&modifyBaseUrl, "base-url", "", "New base URL (omit to keep the current one)")
+	profilesModifyCmd.Flags().StringVar(&modifyMgmntUrl, "mgmnt-url", "", "New management URL (omit to keep the current one)")
+	profilesModifyCmd.Flags().StringVar(&modifyServiceToken, "service-token", "", "New service token (omit to keep the current one)")
+	profilesModifyCmd.Flags().StringVar(&modifyWorkspace, "workspace", "", `Default workspace for commands run with this profile; "" removes it`)
 	ProfileCmd.AddCommand(profilesModifyCmd)
 }
 
-func runModifyInteractive(cfg *config.ProfileConfig, path string) {
-	ui := cobra_ui.New()
-
+// runModifyInteractive prompts for the fields that weren't given as flags.
+// workspaceSet says --workspace was passed: its value (already normalized,
+// "" to remove the workspace) is then used as is, without a prompt.
+func runModifyInteractive(cmd *cobra.Command, cfg *config.ProfileConfig, path string, workspaceSet bool) error {
 	var profileNames []string
 	for name := range cfg.Profiles {
 		profileNames = append(profileNames, name)
 	}
 
 	if len(profileNames) == 0 {
-		log.Info("No profiles found. Use the command 'suprsend profile add' to add a profile.")
-		return
+		return clierr.New("no profiles found", clierr.CodeConfigMissing).WithHint("run `suprsend profile add` to add one")
 	}
 
 	if modifyName == "" {
-		ui.SetQuestions([]cobra_ui.Question{
+		err := ask([]question{
 			{
 				Text: "Select a profile to modify: ",
 				Handler: func(s string) error {
@@ -107,23 +116,22 @@ func runModifyInteractive(cfg *config.ProfileConfig, path string) {
 				Options: profileNames,
 			},
 		})
-
-		ui.RunInteractiveUI()
+		if err != nil {
+			return clierr.Wrap(err, clierr.CodeInvalidUsage, "")
+		}
 	}
 
 	selectedProfile, exists := cfg.Profiles[modifyName]
 	if !exists {
-		log.Infof("Profile %q does not exist. Use the command 'suprsend profile list' to see all profiles.", modifyName)
-		return
+		return clierr.New(fmt.Sprintf("profile %q does not exist", modifyName), clierr.CodeInvalidUsage).WithHint("run `suprsend profile list` to see the profiles")
 	}
 
-	ui2 := cobra_ui.New()
-	var questions []cobra_ui.Question
+	var questions []question
 
 	if modifyServiceToken == "" {
 		currentToken := selectedProfile.ServiceToken.Value
 		maskedToken := MaskServiceToken(currentToken)
-		questions = append(questions, cobra_ui.Question{
+		questions = append(questions, question{
 			Text: fmt.Sprintf("Service Token (current: %s, press Enter to keep): ", maskedToken),
 			Handler: func(s string) error {
 				s = cleanInput(s)
@@ -148,7 +156,7 @@ func runModifyInteractive(cfg *config.ProfileConfig, path string) {
 			current = config.DefaultBaseUrl
 		}
 		modifyBaseUrl = current
-		questions = append(questions, cobra_ui.Question{
+		questions = append(questions, question{
 			Text: fmt.Sprintf("Base URL [%s]: ", current),
 			Handler: func(s string) error {
 				s = cleanInput(s)
@@ -170,7 +178,7 @@ func runModifyInteractive(cfg *config.ProfileConfig, path string) {
 			current = config.DefaultMgmntUrl
 		}
 		modifyMgmntUrl = current
-		questions = append(questions, cobra_ui.Question{
+		questions = append(questions, question{
 			Text: fmt.Sprintf("Management URL [%s]: ", current),
 			Handler: func(s string) error {
 				s = cleanInput(s)
@@ -187,33 +195,57 @@ func runModifyInteractive(cfg *config.ProfileConfig, path string) {
 		})
 	}
 
-	if len(questions) > 0 {
-		ui2.SetQuestions(questions)
-		ui2.RunInteractiveUI()
+	if !workspaceSet {
+		modifyWorkspace = selectedProfile.Workspace.Value
+		current := modifyWorkspace
+		if current == "" {
+			current = "none"
+		}
+		questions = append(questions, question{
+			Text: fmt.Sprintf("Default workspace [%s] (Enter keeps it, \"-\" removes it): ", current),
+			Handler: func(s string) error {
+				s = cleanInput(s)
+				switch s {
+				case "":
+					return nil
+				case "-":
+					modifyWorkspace = ""
+					return nil
+				}
+				ws, err := normalizeProfileWorkspace(s)
+				if err == nil {
+					modifyWorkspace = ws
+				}
+				return err
+			},
+		})
+	}
+
+	if err := ask(questions); err != nil {
+		return clierr.Wrap(err, clierr.CodeInvalidUsage, "")
 	}
 
 	if modifyName == "" {
-		log.Error("Profile name is required")
-		return
+		return clierr.New("profile name is required", clierr.CodeInvalidUsage)
 	}
 	if modifyServiceToken == "" {
-		log.Error("Service token is required")
-		return
+		return clierr.New("service token is required", clierr.CodeInvalidUsage)
 	}
 
 	updatedProfile := config.Profile{
 		BaseUrl:      config.ConfigString{Value: modifyBaseUrl},
 		MgmntUrl:     config.ConfigString{Value: modifyMgmntUrl},
 		ServiceToken: config.ConfigString{Value: modifyServiceToken},
+		Workspace:    config.ConfigString{Value: modifyWorkspace},
 	}
 
 	cfg.Profiles[modifyName] = updatedProfile
 
 	err := config.SaveProfileConfig(cfg, path)
 	if err != nil {
-		log.WithError(err).Error("Failed to save config")
-		return
+		return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
 	}
 
-	log.Infof("Profile %s modified successfully", modifyName)
+	say(cmd, "Profile %q modified.", modifyName)
+	return nil
 }

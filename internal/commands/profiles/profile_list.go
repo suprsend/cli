@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"fmt"
 	"sort"
 
 	log "github.com/sirupsen/logrus"
@@ -12,7 +13,7 @@ import (
 var listProfilesCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all profiles",
-	Long:  "List all profiles from the config. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
+	Long:  "List the profiles in the config file: name, whether it is the active one, URLs, default workspace and a masked service token. Only useful if you have a BYOC/self-hosted SuprSend instance or if you want to manage multiple accounts. Not required for moving assets between workspaces in the same account.",
 	Annotations: map[string]string{
 		"skills:tip:output": "Use `-o json` for machine-readable JSON output, `-o yaml` for YAML. Default `-o pretty` outputs a human-friendly table.",
 	},
@@ -22,7 +23,7 @@ var listProfilesCmd = &cobra.Command{
 			log.WithError(err).Error("Couldn't find the path")
 			return clierr.Wrap(err, clierr.CodeUnknown, "")
 		}
-		cfg, _, err := EnsureConfig(path)
+		cfg, _, err := EnsureConfig(path, false)
 		if err != nil {
 			log.WithError(err).Error("Failed to load config")
 			return clierr.Wrap(err, clierr.CodeConfigInvalid, "")
@@ -34,14 +35,17 @@ var listProfilesCmd = &cobra.Command{
 		}
 		sort.Strings(names)
 
-		if len(names) == 0 {
-			log.Info("No profiles found. Use 'suprsend profile add' to add a profile")
-			return nil
-		}
-
 		outputType, _ := cmd.Flags().GetString("output")
 		if err := utils.ValidateOutputType(outputType, "pretty", "json", "yaml"); err != nil {
 			return err
+		}
+		if len(names) == 0 {
+			if outputType == "pretty" {
+				fmt.Println("No profiles found. Run `suprsend profile add` to add one.")
+			} else {
+				utils.OutputData([]ProfileListItem{}, outputType)
+			}
+			return nil
 		}
 		hasBaseUrl := false
 		hasMgmntUrl := false
@@ -81,6 +85,7 @@ var listProfilesCmd = &cobra.Command{
 					Active:       isActive,
 					BaseUrl:      profile.BaseUrl.Value,
 					MgmntUrl:     profile.MgmntUrl.Value,
+					Workspace:    profile.Workspace.Value,
 					ServiceToken: profile.ServiceToken.Value,
 				})
 			}

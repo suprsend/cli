@@ -12,8 +12,8 @@ import (
 
 var translationGetCmd = &cobra.Command{
 	Use:   "get [<filename>]",
-	Short: "Get a single translation file",
-	Long:  "Retrieve a single template translation from a workspace by filename. Pass the filename as a positional argument or via --slug. Returns the translation's content (the localized string map). Use --mode to switch between draft and live versions.",
+	Short: "Print one template translation file (strings are under content)",
+	Long:  "Retrieve a single template translation from a workspace by filename. Pass the filename as a positional argument or via --slug. Returns an object with `locale`, `filename`, `version_no`, `version_status`, `action` and `content`; the localized strings are under `content`, so a file to push must hold only that value, not the whole object. Use --mode to switch between draft and live versions.",
 	Example: `  # Get a translation by filename (positional)
   suprsend translation get candidate.es.json
 
@@ -48,7 +48,7 @@ var translationGetCmd = &cobra.Command{
 		// endpoint, so we list with include_content=true and filter
 		// client-side. Pull a wide page so any plausible workspace fits;
 		// the response is bounded by the workspace's translation count.
-		translations, err := mgmntClient.ListTranslations(workspace, mode, "true", 1000, 0)
+		translations, err := mgmntClient.ListTranslations(workspace, mode, "true", 0, 0)
 		if err != nil {
 			spinner.Stop("")
 			log.WithError(err).Errorf("Error getting translations")

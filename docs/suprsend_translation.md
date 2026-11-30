@@ -1,10 +1,10 @@
 ## suprsend translation
 
-Manage Translations
+Manage template translation files
 
 ### Synopsis
 
-Manage template translations. Subcommands let you list, pull, push, and commit translations for notification templates.
+Manage template translation files (for preference category translations use `category translation`). Subcommands let you list, print one, pull to local files, push from local files (as drafts), and commit the drafts to live.
 
 ```
 suprsend translation [flags]
@@ -23,7 +23,7 @@ suprsend translation [flags]
 
 ```
   -h, --help               help for translation
-  -w, --workspace string   Workspace name (e.g., staging, production) (default "staging")
+  -w, --workspace string   Workspace slug, e.g. staging or production (default: $SUPRSEND_WORKSPACE, else the profile's workspace, else staging)
 ```
 
 ### Options inherited from parent commands
@@ -32,17 +32,18 @@ suprsend translation [flags]
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
   -o, --output string          Output format: pretty, json, or yaml (default "pretty")
-  -q, --quiet                  Suppress info/warn output (errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
+  -q, --quiet                  Suppress info and warning output (results and errors are still shown)
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
 ```
 
 ### SEE ALSO
 
 * [suprsend](suprsend.md)	 - CLI to interact with SuprSend, a Notification Infrastructure
-* [suprsend translation commit](suprsend_translation_commit.md)	 - Commit translation
-* [suprsend translation get](suprsend_translation_get.md)	 - Get a single translation file
-* [suprsend translation list](suprsend_translation_list.md)	 - List translations
-* [suprsend translation pull](suprsend_translation_pull.md)	 - Pull translation files
-* [suprsend translation push](suprsend_translation_push.md)	 - Push translation files to a workspace
+* [suprsend translation commit](suprsend_translation_commit.md)	 - Publish all draft template translation changes to live
+* [suprsend translation get](suprsend_translation_get.md)	 - Print one template translation file (strings are under content)
+* [suprsend translation list](suprsend_translation_list.md)	 - List the template translation files in a workspace
+* [suprsend translation pull](suprsend_translation_pull.md)	 - Download template translation files to a local directory
+* [suprsend translation push](suprsend_translation_push.md)	 - Upload template translation files to a workspace as drafts (--commit to go live)
 

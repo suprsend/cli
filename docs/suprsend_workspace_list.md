@@ -1,10 +1,10 @@
 ## suprsend workspace list
 
-List workspaces
+List the workspaces the service token can reach
 
 ### Synopsis
 
-List all SuprSend workspaces accessible with the current service token. Returns workspace name, slug, mode, and description.
+List the SuprSend workspaces the current service token can reach: all of them unless --limit is given. Returns workspace name, slug, mode, and description.
 
 ```
 suprsend workspace list [flags]
@@ -27,7 +27,7 @@ suprsend workspace list [flags]
 
 ```
   -h, --help         help for list
-  -l, --limit int    Maximum number of workspaces to return (default 20)
+  -l, --limit int    Maximum number of workspaces to return (default: all)
       --offset int   Number of workspaces to skip for pagination
 ```
 
@@ -37,12 +37,13 @@ suprsend workspace list [flags]
       --config string          config file (default: $HOME/.suprsend.yaml)
       --no-color               Disable color output (default: $NO_COLOR)
   -o, --output string          Output format: pretty, json, or yaml (default "pretty")
-  -q, --quiet                  Suppress info/warn output (errors are still shown)
-  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN)
-  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic) (default "info")
+      --profile name           Profile to use, by name (default: $SUPRSEND_PROFILE, else the config file's active profile). $SUPRSEND_SERVICE_TOKEN, $SUPRSEND_MGMNT_URL and $SUPRSEND_BASE_URL, when set, still override the profile's values
+  -q, --quiet                  Suppress info and warning output (results and errors are still shown)
+  -s, --service-token string   Service token (default: $SUPRSEND_SERVICE_TOKEN, else the profile's)
+  -v, --verbosity string       Log level (debug, info, warn, error, fatal, panic). When stderr is not a terminal or with -o json, log lines are dropped unless this flag is passed (default "info")
 ```
 
 ### SEE ALSO
 
-* [suprsend workspace](suprsend_workspace.md)	 - Manage workspaces
+* [suprsend workspace](suprsend_workspace.md)	 - List the workspaces a service token can reach
 

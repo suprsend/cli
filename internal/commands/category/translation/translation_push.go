@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/suprsend/cli/internal/clierr"
+	"github.com/suprsend/cli/internal/state"
 	"github.com/suprsend/cli/internal/utils"
 	"github.com/suprsend/cli/mgmnt"
 )
@@ -26,8 +26,8 @@ type PushTranslationStats struct {
 
 var translationPushCmd = &cobra.Command{
 	Use:   "push",
-	Short: "Push preference translations",
-	Long:  "Upload local preference category translation files to a workspace. Reads {locale}.json files directly from the input directory (default `./suprsend/preference_categories/translations`). English (en.json) is skipped — the API rejects pushes to the source-of-truth locale. Translations have no draft state: pushed files take effect immediately. Use --locale to push a single locale, or omit to push all.",
+	Short: "Upload preference category translations (they go live at once)",
+	Long:  "Upload local preference category translation files to a workspace. Reads {locale}.json files directly from the input directory (default `./suprsend/preference_categories/translations`). English (en.json) is never pushed, since the API rejects pushes to the source-of-truth locale: it is reported `skipped` when other locales are pushed, and when it is the only file, or with `--locale en`, the command exits 64. Translations have no draft state: pushed files take effect immediately. Use --locale to push a single locale, or omit to push all.",
 	Example: `  # Push all locale translations from default directory
   suprsend category translation push
 
@@ -37,28 +37,20 @@ var translationPushCmd = &cobra.Command{
   # Push from a custom directory (the directory that contains the locale files)
   suprsend category translation push --dir ./my-categories/translations
 
-  # Dry run: preview what would be pushed without making changes
+  # Dry run: list the locale files, without reading them or calling the API
   suprsend category translation push --dry-run`,
+	Annotations: map[string]string{
+		"skills:tip.a-result": "Each locale is compared with the workspace's and reported on stdout as `created` or `updated` (translations go live immediately), `unchanged` (the workspace already has the same, so nothing was sent), `skipped` (English) or `failed`, followed by a summary. Keys the API didn't save (not a section or category slug in the workspace) are named in the locale's result line: fix or remove them, since the locale is otherwise pushed again every time; with `-o json` the result is one JSON object with `items` and `counts`. `--dry-run` makes no API calls and does not read the files: every non-English locale file is reported `would-push`, including ones a real push would report `unchanged` or fail to parse.",
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, _ := cmd.Flags().GetString("workspace")
 		locale, _ := cmd.Flags().GetString("locale")
 		dir, _ := cmd.Flags().GetString("dir")
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-		stats, err := PushTranslations(workspace, locale, dir, dryRun)
-		if !dryRun && stats != nil {
-			log.Info("=== Translation Push Summary ===")
-			log.Infof("Total locales processed: %d", stats.Total)
-			log.Infof("Successfully pushed: %d", stats.Success)
-			log.Infof("Failed to push: %d", stats.Failed)
-			if len(stats.Errors) > 0 {
-				log.Info("Errors:")
-				for _, e := range stats.Errors {
-					log.Infof("  - %s", e)
-				}
-			}
-		}
-		return err
+		report := utils.NewReport("category translation push", workspace, dryRun)
+		_, err := PushTranslations(report, workspace, locale, dir, dryRun)
+		return report.Finish(err)
 	},
 }
 
@@ -67,9 +59,9 @@ var translationPushCmd = &cobra.Command{
 const englishLocaleFilename = "en.json"
 
 // PushTranslations uploads non-English locale translation files from dir to
-// the workspace. Returns stats so the caller can render its own end-of-run
-// summary; the helper itself only emits per-locale success/failure logs.
-func PushTranslations(workspace, locale, dir string, dryRun bool) (*PushTranslationStats, error) {
+// the workspace and adds one report item per locale file. Returns stats so
+// the caller can tell what happened.
+func PushTranslations(report *utils.Report, workspace, locale, dir string, dryRun bool) (*PushTranslationStats, error) {
 	if workspace == "" {
 		return nil, clierr.New("workspace flag is required", clierr.CodeInvalidUsage)
 	}
@@ -87,7 +79,7 @@ func PushTranslations(workspace, locale, dir string, dryRun bool) (*PushTranslat
 		return nil, clierr.New(fmt.Sprintf("directory %s does not exist", translationsDir), clierr.CodeFileNotFound)
 	}
 
-	files, err := os.ReadDir(translationsDir)
+	files, err := utils.ReadDir(translationsDir)
 	if err != nil {
 		return nil, clierr.Wrap(err, clierr.CodeFileNotFound, fmt.Sprintf("couldn't read directory %s", translationsDir))
 	}
@@ -140,57 +132,50 @@ func PushTranslations(workspace, locale, dir string, dryRun bool) (*PushTranslat
 		return stats, clierr.New(fmt.Sprintf("no locale JSON files found in %s", translationsDir), clierr.CodeFileNotFound)
 	}
 
+	for _, fileName := range skippedEnglish {
+		report.Add(translationResource(fileName), utils.StatusSkipped, "English is the source of truth and can't be pushed")
+	}
+
 	if dryRun {
-		log.Infof("DRY RUN: would push %d translation file(s) to %s", len(pushable), workspace)
 		for _, fileName := range pushable {
-			log.Infof("  - %s", strings.TrimSuffix(fileName, ".json"))
-		}
-		for _, fileName := range skippedEnglish {
-			log.Infof("  - %s (skipped: English source of truth)", strings.TrimSuffix(fileName, ".json"))
+			report.Add(translationResource(fileName), utils.StatusWouldPush, "")
 		}
 		return stats, nil
 	}
 
-	for _, fileName := range skippedEnglish {
-		log.Infof("Skipping %s — English translations are the source of truth and cannot be pushed.", fileName)
-	}
-
 	mgmntClient := utils.GetSuprSendMgmntClient()
-	var spinner *utils.Spinner
+	fail := func(fileName, action string, err error) {
+		stats.Failed++
+		stats.Errors = append(stats.Errors, fmt.Sprintf("%s: %s: %v", translationResource(fileName), action, err))
+		report.Fail(translationResource(fileName), err)
+	}
 
 	for _, fileName := range pushable {
 		filePath := filepath.Join(translationsDir, fileName)
 		fileLocale := strings.TrimSuffix(fileName, ".json")
-		spinner = utils.NewSpinner(fmt.Sprintf("Pushing %s...", fileName))
 
 		data, err := os.ReadFile(filePath)
 		if err != nil {
-			spinner.Stop("")
-			log.WithError(err).Debugf("Couldn't read translations from file %s", filePath)
-			stats.Failed++
-			stats.Errors = append(stats.Errors, fmt.Sprintf("preference_categories/translations/%s: failed to read: %v", fileName, err))
+			fail(fileName, "failed to read", err)
 			continue
 		}
 
 		var translation mgmnt.PreferenceTranslationContent
 		if err := json.Unmarshal(data, &translation); err != nil {
-			spinner.Stop("")
-			log.WithError(err).Errorf("preference_categories/translations/%s: failed to parse: %v", fileName, err)
-			stats.Failed++
-			stats.Errors = append(stats.Errors, fmt.Sprintf("preference_categories/translations/%s: failed to parse: %v", fileName, err))
+			fail(fileName, "failed to parse", err)
 			continue
 		}
 
-		if err := mgmntClient.PushPreferenceTranslation(workspace, fileLocale, translation); err != nil {
-			spinner.Stop("")
-			log.WithError(err).Errorf("preference_categories/translations/%s: failed to push", fileName)
-			stats.Failed++
-			stats.Errors = append(stats.Errors, fmt.Sprintf("preference_categories/translations/%s: failed to push: %v", fileName, err))
+		spinner := utils.NewSpinner(fmt.Sprintf("Pushing %s...", fileName))
+		status, detail, err := PushLocale(mgmntClient, workspace, fileLocale, translation)
+		spinner.Stop("")
+		if err != nil {
+			fail(fileName, "failed to push", err)
 			continue
 		}
 
 		stats.Success++
-		spinner.Stop(fmt.Sprintf("Pushed translation: %s", fileName))
+		report.Add(translationResource(fileName), status, detail)
 	}
 
 	if stats.Failed > 0 {
@@ -199,9 +184,42 @@ func PushTranslations(workspace, locale, dir string, dryRun bool) (*PushTranslat
 	return stats, nil
 }
 
+func translationResource(fileName string) string {
+	return "preference_categories/translations/" + fileName
+}
+
 func init() {
 	translationPushCmd.Flags().String("locale", "", "Locale code to push, e.g., es, fr (omit to push all)")
 	translationPushCmd.Flags().StringP("dir", "d", "", "Directory containing translation JSON files (default: "+defaultDir+")")
-	translationPushCmd.Flags().BoolP("dry-run", "n", false, "Print what would be pushed without making any changes")
+	translationPushCmd.Flags().BoolP("dry-run", "n", false, "List the locale files as would-push, without reading them or calling the API")
 	TranslationCmd.AddCommand(translationPushCmd)
+}
+
+// PushLocale pushes one locale's translations unless the workspace already
+// has the same, and returns the report status (created, updated or
+// unchanged) and detail. The detail names any keys the API didn't save.
+func PushLocale(client *mgmnt.SS_MgmntClient, workspace, locale string, translation mgmnt.PreferenceTranslationContent) (string, string, error) {
+	remote, err := client.GetPreferenceTranslationsForLocale(workspace, locale)
+	exists := true
+	switch {
+	case clierr.HasCode(err, clierr.CodeAPINotFound):
+		exists = false
+	case err != nil:
+		return "", "", err
+	}
+	if exists && remote != nil && state.Fingerprint(*remote) == state.Fingerprint(translation) {
+		return utils.StatusUnchanged, "live", nil
+	}
+	skipped, err := client.PushPreferenceTranslation(workspace, locale, translation)
+	if err != nil {
+		return "", "", err
+	}
+	detail := "live"
+	if note := skipped.Note(); note != "" {
+		detail += "; " + note
+	}
+	if !exists {
+		return utils.StatusCreated, detail, nil
+	}
+	return utils.StatusUpdated, detail, nil
 }

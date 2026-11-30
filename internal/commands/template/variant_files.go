@@ -244,13 +244,12 @@ func readAndAssembleVariant(variantDir string) (Variant, error) {
 		}
 
 		if _, statErr := os.Stat(filepath.Join(variantDir, filename)); statErr != nil {
-			log.Warnf("Referenced file %s not found at %s: %v", filename, path, statErr)
-			continue
+			// Pushing on would send the literal "@<file>" string as the body.
+			return nil, clierr.New(fmt.Sprintf("%s refers to %q, which is not in %s", path, strVal, variantDir), clierr.CodeFileNotFound)
 		}
 		content, readErr := readExtractedFile(variantDir, filename, filepath.Ext(filename))
 		if readErr != nil {
-			log.Warnf("Failed to read extracted file %s: %v", filename, readErr)
-			continue
+			return nil, clierr.Wrap(readErr, clierr.CodeFileParseFailed, fmt.Sprintf("couldn't read %s in %s", filename, variantDir))
 		}
 
 		if cfg.StringifyJSON {

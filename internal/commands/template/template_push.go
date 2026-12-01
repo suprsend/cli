@@ -56,7 +56,7 @@ type PushOptions struct {
 // part changed in the workspace since then is left alone, and one changed on
 // both sides fails the template, unless opts.Overwrite is set. It returns the
 // report status (created, updated, unchanged, skipped, committed, pushed for
-// PushAll, or would-push/would-commit on a dry run) and a detail note.
+// PushAll, or would-create/would-update/would-commit on a dry run) and a detail note.
 func PushTemplate(mgmntClient *mgmnt.SS_MgmntClient, workspace, slug, templateDir string, opts PushOptions) (string, string, error) {
 	resource := "templates/" + slug
 	templateData, err := readTemplateJSON(templateDir)
@@ -76,23 +76,6 @@ func PushTemplate(mgmntClient *mgmnt.SS_MgmntClient, workspace, slug, templateDi
 		if variantOrder, err = variantOrderFromFile(raw); err != nil {
 			return "", "", clierr.New(fmt.Sprintf("invalid variant_order format for template %s", slug), clierr.CodeFileParseFailed)
 		}
-	}
-
-	if opts.DryRun {
-		channels := make([]string, 0, len(variants))
-		seen := map[string]bool{}
-		for _, v := range variants {
-			ch, _ := v["channel"].(string)
-			if ch != "" && !seen[ch] {
-				channels = append(channels, ch)
-				seen[ch] = true
-			}
-		}
-		status := utils.StatusWouldPush
-		if opts.Commit {
-			status = utils.StatusWouldCommit
-		}
-		return status, fmt.Sprintf("%d variant(s), channels: %s", len(variants), strings.Join(channels, ", ")), nil
 	}
 
 	local := localParts(templateData, variants, mockData)
@@ -135,6 +118,37 @@ func PushTemplate(mgmntClient *mgmnt.SS_MgmntClient, workspace, slug, templateDi
 				WithResource(resource).
 				WithHint("committing would publish them too: pull the template with --mode draft to review them, or pass --overwrite to commit them as they are")
 		}
+	}
+
+	// A dry run stops here: every check above ran on reads alone.
+	if opts.DryRun {
+		sends := append(plan.keys(state.Create), plan.keys(state.Update)...)
+		status, detail := pushStatus(plan, sends, skipped, exists, false)
+		if status == utils.StatusUnchanged && detail == "" {
+			// Nothing to send. A commit still publishes the draft, unless
+			// it already equals the live version.
+			same := false
+			if opts.Commit && len(unseen) == 0 {
+				if same, err = draftIsLive(mgmntClient, workspace, slug, remote); err != nil {
+					return "", "", err
+				}
+			}
+			status, detail = utils.DryRunNothingToSend(opts.Commit, same)
+		} else {
+			status, detail = utils.DryRunStatus(status, detail, opts.Commit)
+		}
+		// A commit publishes the whole draft. With parts in it that the
+		// files don't have, there is something to commit even when nothing
+		// is sent, and the real run reports committed.
+		if len(unseen) > 0 {
+			note := "also commits from the workspace's draft, not in your files: " + describeParts(unseen)
+			if status == utils.StatusUnchanged || status == utils.StatusWouldCommit {
+				status, detail = utils.StatusWouldCommit, "nothing to push; "+note
+			} else {
+				detail = strings.TrimPrefix(detail+"; "+note, "; ")
+			}
+		}
+		return status, detail, nil
 	}
 
 	pushed, pushErr := applyParts(mgmntClient, workspace, slug, plan, local, variantOrder)
@@ -321,11 +335,11 @@ var templatePushCmd = &cobra.Command{
   # Commit only the variants that pass validation
   suprsend template push welcome-email --commit --skip-invalid
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which templates and parts differ from the workspace, without changing anything
   suprsend template push --dry-run`,
 	Annotations: map[string]string{
 		"skills:tip.a-draft":   "Push writes to the **draft** state. Run `suprsend template commit` to promote draft → live, or pass `--commit` to push + commit in one step.",
-		"skills:tip.b-dryrun":  "`--dry-run` makes no API calls: it only reads the local template directories and reports every template as `would-push` (`would-commit` with `--commit`) with its count of local variants. It does not compare with the workspace, so it cannot say what a real run would send, skip or refuse, and it does not check that the workspace exists. Nothing is validated server-side.",
+		"skills:tip.b-dryrun":  "`--dry-run` makes the same reads and the same decision as a real push, and sends nothing: each template is reported `would-create`, `would-update` (the detail names the parts that differ, such as `email/default` or `mock data`), `unchanged`, `skipped`, or `failed` for a conflict or a refused `--commit` (exit code 1, as in a real run). With `--commit`, a template that would be sent says `then committed to live`, and one with nothing to send is `would-commit` when its draft differs from live, and `unchanged` (`no changes to commit`) when the draft is already live, as in a real run. Use it as a review gate before a push. Variants are not validated server-side, so an invalid one is only caught by the real commit. It needs a working token and an existing workspace, since it reads from the API; it writes nothing, there or in `.suprsend-state.json`.",
 		"skills:tip.c-invalid": "With `--commit`, all changed variants are committed together, and one invalid variant fails the commit. `--skip-invalid` runs a pre-commit validation and commits only the variants that pass; the skipped ones are listed in the result. If every changed variant fails, nothing is committed and push exits non-zero; if nothing changed, the template is reported as `unchanged`.",
 		"skills:tip.d-confirm": "The `--commit` confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) it proceeds without asking; `-F/--force` skips it on a TTY too.",
 		"skills:tip.e-result":  "Each template is reported on stdout as `created`, `updated` (the detail names the parts sent, such as `email/default` or `mock data`), `unchanged` (nothing differed from the workspace's draft, so nothing was sent; with `--commit`, either the draft already matched live, or the detail starts `not committed:` and nothing went live, see the state tip), `skipped` (see the state tip), `committed` or `failed`, followed by a summary; with `-o json` the result is one JSON object with `items` and `counts`.",
@@ -370,13 +384,11 @@ var templatePushCmd = &cobra.Command{
 
 		mgmntClient := utils.GetSuprSendMgmntClient()
 		opts := PushOptions{CommitMessage: commitMessage, Commit: commit, SkipInvalid: skipInvalid, DryRun: dryRun, Overwrite: overwrite}
-		if !dryRun {
-			st, err := utils.LoadState(path)
-			if err != nil {
-				return err
-			}
-			opts.State = st
+		st, err := utils.LoadState(path)
+		if err != nil {
+			return err
 		}
+		opts.State = st
 		report := utils.NewReport("template push", workspace, dryRun)
 
 		if slug != "" {
@@ -388,7 +400,9 @@ var templatePushCmd = &cobra.Command{
 			spinner := utils.NewSpinner(fmt.Sprintf("Pushing template %s...", slug))
 			status, detail, err := PushTemplate(mgmntClient, workspace, slug, templateDir, opts)
 			spinner.Stop("")
-			saveState(opts.State)
+			if !dryRun {
+				saveState(opts.State)
+			}
 			if err != nil {
 				report.Fail("templates/"+slug, err)
 				return report.Finish(err)
@@ -424,7 +438,11 @@ var templatePushCmd = &cobra.Command{
 			report.Add("templates/"+templateSlug, status, detail)
 		}
 
-		saveState(opts.State)
+		// A dry run records nothing, and loading a file in an older layout
+		// marks it changed: don't write it back.
+		if !dryRun {
+			saveState(opts.State)
+		}
 		if len(failures) > 0 {
 			code := clierr.FailuresCode(failedErrs)
 			summary := fmt.Sprintf("%d template(s) failed to push", len(failures))
@@ -492,7 +510,7 @@ func init() {
 	templatePushCmd.PersistentFlags().StringP("slug", "g", "", "Slug of a specific template to push")
 	templatePushCmd.PersistentFlags().BoolP("force", "F", false, "Skip the confirmation prompt for --commit")
 	templatePushCmd.PersistentFlags().Bool("skip-invalid", false, "With --commit: commit only the variants that pass pre-commit validation and list the ones skipped")
-	templatePushCmd.PersistentFlags().BoolP("dry-run", "n", false, "Read the local files and list every template as would-push, without calling the API (no comparison with the workspace)")
+	templatePushCmd.PersistentFlags().BoolP("dry-run", "n", false, "Compare with the workspace and report what a real push would do, without changing anything (reads only)")
 	templatePushCmd.PersistentFlags().Bool("overwrite", false, "Push your copy of each part even when the workspace's version changed since the last pull or push, replacing that change")
 	TemplateCmd.AddCommand(templatePushCmd)
 }

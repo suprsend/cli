@@ -20,8 +20,9 @@ const (
 	StatusCommitted   = "committed"    // promoted to live
 	StatusUnchanged   = "unchanged"    // nothing to push, or nothing to commit (the draft already matched live)
 	StatusPulled      = "pulled"       // written to a local file
-	StatusWouldPush   = "would-push"   // --dry-run
 	StatusWouldCommit = "would-commit" // --dry-run
+	StatusWouldCreate = "would-create" // --dry-run: differs from the workspace, which doesn't have it
+	StatusWouldUpdate = "would-update" // --dry-run: differs from the workspace's draft
 	StatusEnabled     = "enabled"
 	StatusDisabled    = "disabled"
 	StatusTriggered   = "triggered"
@@ -209,6 +210,46 @@ func (r *Report) summary() string {
 		s += " (dry run: nothing was changed)"
 	}
 	return s
+}
+
+// DryRunNothingToSend is what a dry run reports for an item that matches the
+// workspace's draft, so nothing would be sent. Without a commit that is
+// unchanged. With one, the real run commits the draft: draftIsLive says
+// whether the draft already equals the live version, in which case the API
+// answers "no changes" and the real run reports unchanged too.
+func DryRunNothingToSend(commit, draftIsLive bool) (string, string) {
+	switch {
+	case !commit:
+		return StatusUnchanged, ""
+	case draftIsLive:
+		return StatusUnchanged, "no changes to commit"
+	}
+	return StatusWouldCommit, "nothing to push; the draft differs from live and would be committed"
+}
+
+// DryRunStatus turns the status and detail a push decided on into what a
+// dry run reports for an item that would be sent: would-create or
+// would-update. Other statuses (unchanged, skipped) pass through; for an
+// item with nothing to send use DryRunNothingToSend.
+func DryRunStatus(status, detail string, commit bool) (string, string) {
+	join := func(a, b string) string {
+		if a == "" || b == "" {
+			return a + b
+		}
+		return a + "; " + b
+	}
+	switch status {
+	case StatusCreated, StatusUpdated:
+		would := StatusWouldUpdate
+		if status == StatusCreated {
+			would = StatusWouldCreate
+		}
+		if commit {
+			detail = join(detail, "then committed to live")
+		}
+		return would, detail
+	}
+	return status, detail
 }
 
 // PushStatus maps the commit status of a push (or commit) request to a report

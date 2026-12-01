@@ -30,14 +30,14 @@ suprsend template push [<slug>] [flags]
   # Commit only the variants that pass validation
   suprsend template push welcome-email --commit --skip-invalid
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which templates and parts differ from the workspace, without changing anything
   suprsend template push --dry-run
 ```
 
 ### Tips
 
 - Push writes to the **draft** state. Run `suprsend template commit` to promote draft → live, or pass `--commit` to push + commit in one step.
-- `--dry-run` makes no API calls: it only reads the local template directories and reports every template as `would-push` (`would-commit` with `--commit`) with its count of local variants. It does not compare with the workspace, so it cannot say what a real run would send, skip or refuse, and it does not check that the workspace exists. Nothing is validated server-side.
+- `--dry-run` makes the same reads and the same decision as a real push, and sends nothing: each template is reported `would-create`, `would-update` (the detail names the parts that differ, such as `email/default` or `mock data`), `unchanged`, `skipped`, or `failed` for a conflict or a refused `--commit` (exit code 1, as in a real run). With `--commit`, a template that would be sent says `then committed to live`, and one with nothing to send is `would-commit` when its draft differs from live, and `unchanged` (`no changes to commit`) when the draft is already live, as in a real run. Use it as a review gate before a push. Variants are not validated server-side, so an invalid one is only caught by the real commit. It needs a working token and an existing workspace, since it reads from the API; it writes nothing, there or in `.suprsend-state.json`.
 - With `--commit`, all changed variants are committed together, and one invalid variant fails the commit. `--skip-invalid` runs a pre-commit validation and commits only the variants that pass; the skipped ones are listed in the result. If every changed variant fails, nothing is committed and push exits non-zero; if nothing changed, the template is reported as `unchanged`.
 - The `--commit` confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) it proceeds without asking; `-F/--force` skips it on a TTY too.
 - Each template is reported on stdout as `created`, `updated` (the detail names the parts sent, such as `email/default` or `mock data`), `unchanged` (nothing differed from the workspace's draft, so nothing was sent; with `--commit`, either the draft already matched live, or the detail starts `not committed:` and nothing went live, see the state tip), `skipped` (see the state tip), `committed` or `failed`, followed by a summary; with `-o json` the result is one JSON object with `items` and `counts`.
@@ -49,7 +49,7 @@ suprsend template push [<slug>] [flags]
   -c, --commit                  Commit the pushed templates to live
       --commit-message string   With --commit: commit message describing the changes
   -d, --dir string              Input directory for templates (default: ./suprsend/templates)
-  -n, --dry-run                 Read the local files and list every template as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip the confirmation prompt for --commit
   -h, --help                    help for push
       --overwrite               Push your copy of each part even when the workspace's version changed since the last pull or push, replacing that change

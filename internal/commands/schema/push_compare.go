@@ -63,7 +63,10 @@ func stringOf(v any) string {
 // pushSchema pushes a schema unless the workspace's draft already matches
 // it, and returns its report status and detail: created, updated,
 // unchanged, or with commit committed/unchanged.
-func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload map[string]any, commit bool, commitMessage string) (string, string, error) {
+//
+// With dryRun it makes the same reads and the same decision and sends
+// nothing: would-create, would-update, unchanged or would-commit.
+func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload map[string]any, commit bool, commitMessage string, dryRun bool) (string, string, error) {
 	remote, err := client.GetSchemaBySlug(workspace, slug, "draft")
 	exists := true
 	switch {
@@ -73,6 +76,12 @@ func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload ma
 		return "", "", clierr.Wrap(err, clierr.CodeAPIInternal, "")
 	}
 	if exists && remote != nil && sameAs(payload, *remote) {
+		if dryRun {
+			// The file equals the draft, so the draft is live exactly when
+			// the file equals the live version.
+			s, d := utils.DryRunNothingToSend(commit, commit && matchesLive(client, workspace, slug, payload))
+			return s, d, nil
+		}
 		if !commit {
 			return utils.StatusUnchanged, "", nil
 		}
@@ -92,6 +101,14 @@ func pushSchema(client *mgmnt.SS_MgmntClient, workspace, slug string, payload ma
 			note = "not committed: " + note
 		}
 		return utils.StatusUnchanged, note, nil
+	}
+	if dryRun {
+		status := utils.StatusUpdated
+		if !exists {
+			status = utils.StatusCreated
+		}
+		s, d := utils.DryRunStatus(status, "", commit)
+		return s, d, nil
 	}
 	commitStatus, err := client.PushSchema(workspace, slug, payload, commit, commitMessage)
 	if err != nil {
@@ -118,4 +135,31 @@ func matchesLive(client *mgmnt.SS_MgmntClient, workspace, slug string, payload m
 		return false
 	}
 	return sameAs(payload, *live)
+}
+
+// DryRunSync says what sending payload to workspace would do, for `sync
+// --dry-run`: would-create, would-update, or, when the draft already
+// matches, would-commit (unchanged if the draft is live too). Unlike a push,
+// sync replaces a draft that has pending changes; the live version is read
+// only to say whether the commit would publish anything.
+func DryRunSync(client *mgmnt.SS_MgmntClient, workspace, slug string, payload map[string]any) (string, string, error) {
+	remote, err := client.GetSchemaBySlug(workspace, slug, "draft")
+	status := utils.StatusUpdated
+	switch {
+	case clierr.HasCode(err, clierr.CodeAPINotFound):
+		status = utils.StatusCreated
+	case err != nil:
+		return "", "", clierr.Wrap(err, clierr.CodeAPIInternal, "")
+	case remote != nil && sameAs(payload, *remote):
+		s, d := utils.DryRunNothingToSend(true, matchesLive(client, workspace, slug, payload))
+		return s, d, nil
+	}
+	// The source may equal what is live in the destination while the draft
+	// there holds other changes: the push replaces the draft, and the
+	// commit then finds nothing to publish.
+	if status == utils.StatusUpdated && matchesLive(client, workspace, slug, payload) {
+		return utils.StatusWouldUpdate, "replaces the workspace's draft, which has other changes; the schema matches live, so nothing new goes live", nil
+	}
+	s, d := utils.DryRunStatus(status, "", true)
+	return s, d, nil
 }

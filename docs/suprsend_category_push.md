@@ -32,7 +32,7 @@ suprsend category push [flags]
   -c, --commit                  Promote changes from draft to live after pushing
       --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing category files (default: ./suprsend/preference_categories)
-  -n, --dry-run                 Parse categories.json and list the translation files, without calling the API (removed categories are not shown)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, including the categories it would remove, without changing anything (reads only)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
   -j, --json string             Categories (and optional translations) as a JSON object. Required "categories" key holds the preference category structure. Optional "translations" key maps locale codes to objects with "sections" and "categories" keys, e.g. '{"categories":{"root_categories":[...]},"translations":{"es":{"sections":{"key":{"name":"...","description":"..."}},"categories":{"key":{"name":"...","description":"..."}}}}}'

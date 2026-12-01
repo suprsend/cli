@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/suprsend/cli/internal/clierr"
 	"github.com/suprsend/cli/internal/commands/category"
+	cattranslation "github.com/suprsend/cli/internal/commands/category/translation"
 	"github.com/suprsend/cli/internal/commands/event"
 	"github.com/suprsend/cli/internal/commands/schema"
 	"github.com/suprsend/cli/internal/commands/template"
@@ -33,7 +34,7 @@ var syncCmd = &cobra.Command{
   # Sync only workflows
   suprsend sync --from staging --to production --assets workflow
 
-  # Dry run: pull staging into local files and list what would be pushed (destination untouched)
+  # Dry run: see what a sync would create, update or remove in production, without changing anything
   suprsend sync --from staging --to production --dry-run
 
   # Sync through a fresh directory so only assets that exist in staging are pushed
@@ -41,10 +42,10 @@ var syncCmd = &cobra.Command{
 	Annotations: map[string]string{
 		"skills:tip.a-direction":   "`--from` is the source (default `staging`), `--to` is the destination (default `production`); they must be different workspaces. Sync pushes **and commits** every asset type, so changes go **live** in the destination immediately. There is no draft-only sync.",
 		"skills:tip.ab-categories": "Categories are replaced as a whole tree: a category that exists only in `--to` is **deleted** there, and that goes live. The `preference_categories` result line names them (`removes categories that are only in <to>: ...`), in a dry run too, so run `--dry-run` first. No other asset type is ever deleted in the destination.",
-		"skills:tip.ac-statuses":   "Result statuses: `committed` (live), `unchanged` (the destination already matched), `pushed` for events, translation files and category translations (events and category translations have no draft, so they are live at once; translation files go live with the `translations` line that follows), `failed`; in a dry run `would-commit` / `would-push`.",
+		"skills:tip.ac-statuses":   "Result statuses: `committed` (live), `unchanged` (the destination already matched), `pushed` for events, translation files and category translations (events and category translations have no draft, so they are live at once; translation files go live with the `translations` line that follows), `failed`; in a dry run `would-create` / `would-update` / `would-commit` / `unchanged`.",
 		"skills:tip.b-commit":      "Committing is per asset: a workflow or schema that is saved as a draft but not committed (for example a workflow that fails validation) counts as a failure, and sync exits non-zero after trying the rest. Template variants that fail pre-commit validation are skipped while the valid ones are committed; the skipped variants are named in that template's result line, and a template with no valid changed variant counts as a failure. Events the destination rejects (typically a `payload_schema` pinned to a schema `version_no` that does not exist there, since each workspace numbers schema versions separately) are listed and count as a failure; the other events are still saved. Assets with nothing to commit (the destination already matches) count as success, so re-running sync is safe.",
 		"skills:tip.c-local":       "Sync pushes **every** asset in the local sync directory, not just what it pulled: local-only workflows, schemas, events, templates or translation files under `./suprsend/{workflows,schemas,events,templates,translations}/` are pushed and committed too. Categories are the exception: `categories.json` is overwritten from the source. Pulled assets overwrite local files with the same slug. Use a fresh `--dir` to sync exactly what exists in the source.",
-		"skills:tip.d-dryrun":      "`--dry-run` writes nothing to the destination (its only call there reads the categories, to name the ones a real run would remove), but it still pulls the source and **overwrites local files** in the sync directory (template slug directories are deleted and rewritten). Only local checks run (JSON parsing, plus a JSON Schema compile for schemas); nothing is validated server-side, and a dry run does not check that `--from` and `--to` exist: a mistyped `--to` still gives a clean dry run, so confirm it with `suprsend whoami --check -w <to>`. Category translations are not listed in a dry run, though a real run pushes them live. Add `--assets <type>` to scope to one resource type (workflow / schema / event / category / translation / template).",
+		"skills:tip.d-dryrun":      "`--dry-run` is a preview: it changes nothing in the destination and **nothing in your local files**. It pulls the source into a temporary copy of the sync directory, compares every asset in it with the destination, and reports `would-create`, `would-update` (templates name the parts that differ), `would-commit` (nothing to send, but the destination's draft differs from live, so the commit publishes it) or `unchanged` (the destination already has it and nothing would go live; for a category tree that matches what is live there, a pending draft is left as it is). A `would-update` that says `nothing new goes live` replaces a pending draft with what is already live. For categories it names the ones a real run would remove, and for a template it names draft variants in the destination that a commit would publish along with yours. It needs both workspaces to exist. Nothing is validated server-side: a workflow or variant the destination would reject is only caught by the real run. Add `--assets <type>` to scope to one resource type (workflow / schema / event / category / translation / template).",
 		"skills:tip.e-confirm":     "The confirmation prompt only appears when stdin is a TTY. In non-interactive shells (CI, agents) sync starts immediately, even without `--force`.",
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,12 +108,23 @@ var syncCmd = &cobra.Command{
 			}
 		}
 
-		if !dryRun {
-			for _, ws := range []string{fromWorkspace, toWorkspace} {
-				if err := utils.CheckWorkspace(ws); err != nil {
-					return err
-				}
+		// A dry run reads both workspaces, so it checks them too.
+		for _, ws := range []string{fromWorkspace, toWorkspace} {
+			if err := utils.CheckWorkspace(ws); err != nil {
+				return err
 			}
+		}
+
+		// A dry run must not touch the local files. It works on a copy of
+		// the sync directory instead: a real run pushes everything in that
+		// directory, so the copy keeps the preview faithful.
+		if dryRun {
+			scratch, err := dryRunDir(dirPath, assetsToSync)
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(scratch)
+			dirPath = scratch
 		}
 
 		log.Debugf("Assets to sync: %v", assetsToSync)
@@ -161,6 +173,101 @@ var syncCmd = &cobra.Command{
 	},
 }
 
+// syncDirs maps each asset type to its subdirectory of the sync directory.
+var syncDirs = map[string]string{
+	"workflow": "workflows", "schema": "schemas", "event": "events",
+	"template": "templates", "translation": "translations", "category": "preference_categories",
+}
+
+// dryRunDir copies the asset directories of the sync directory (dirPath, or
+// ./suprsend) into a temporary directory and returns it.
+func dryRunDir(dirPath string, assets []string) (string, error) {
+	if dirPath == "" {
+		dirPath = filepath.Join(".", "suprsend")
+	}
+	scratch, err := os.MkdirTemp("", "suprsend-sync-dry-run-")
+	if err != nil {
+		return "", clierr.Wrap(err, clierr.CodeFileNotFound, "couldn't create a temporary directory for the dry run")
+	}
+	for _, asset := range assets {
+		src := filepath.Join(dirPath, syncDirs[asset])
+		if info, err := os.Stat(src); err != nil || !info.IsDir() {
+			continue
+		}
+		if err := copyTree(filepath.Join(scratch, syncDirs[asset]), src); err != nil {
+			os.RemoveAll(scratch)
+			return "", clierr.Wrap(err, clierr.CodeFileNotFound, fmt.Sprintf("couldn't copy %s for the dry run", src))
+		}
+	}
+	return scratch, nil
+}
+
+// copyTree copies the directory src to dst as plain files and directories,
+// keeping only what a real sync reads:
+//   - names starting with a dot are left out, as every reader skips them
+//     (an editor's lock file is often a dangling link);
+//   - a symbolic link to a file is copied as the file it points at, since
+//     the readers open it. A link kept as a link would lead back to the
+//     original, and the dry run's pull would write through it;
+//   - a symbolic link to a directory is left out: the readers don't treat
+//     it as a directory, so a real sync never pushes what is behind it.
+func copyTree(dst, src string) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if utils.IsHidden(entry.Name()) {
+			continue
+		}
+		from, to := filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())
+		if entry.IsDir() { // false for a link to a directory
+			if err := copyTree(to, from); err != nil {
+				return err
+			}
+			continue
+		}
+		info, err := os.Stat(from) // follows a link to a file
+		if err != nil || !info.Mode().IsRegular() {
+			continue // a dangling link, a link to a directory, a socket...
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(to, data, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// categoryDryRun says what a sync of the category tree source would do in
+// workspace to, given the destination's draft and live trees (nil when
+// there is none) and the note naming the categories it would remove.
+//
+// The service commits in the same transaction as the push, and answers "no
+// changes to publish" when the pushed tree equals the live one: the whole
+// push is then rolled back, so nothing is removed and a pending draft stays.
+func categoryDryRun(source, draft, live any, to, removedDetail string) (string, string) {
+	if live != nil && category.SameTree(live, source) {
+		if draft != nil && !category.SameTree(draft, source) {
+			return utils.StatusUnchanged, fmt.Sprintf("matches what is live in %s; the pending draft there is left as it is", to)
+		}
+		return utils.StatusUnchanged, fmt.Sprintf("matches what is live in %s", to)
+	}
+	if draft == nil {
+		return utils.DryRunStatus(utils.StatusCreated, "", true)
+	}
+	if category.SameTree(draft, source) {
+		return utils.DryRunNothingToSend(true, false)
+	}
+	return utils.DryRunStatus(utils.StatusUpdated, removedDetail, true)
+}
+
 func init() {
 	rootCmd.AddCommand(syncCmd)
 
@@ -171,7 +278,7 @@ func init() {
 	syncCmd.Flags().StringP("mode", "m", "live", "Version of the source assets to pull: draft or live")
 	syncCmd.Flags().StringP("assets", "a", "all", "Asset types to sync: all, workflow, schema, event, category, translation, or template")
 	syncCmd.Flags().String("commit-message", "", "Commit message applied to every committed resource in this sync run")
-	syncCmd.Flags().BoolP("dry-run", "n", false, "Pull the source into local files, then only report what would be pushed (no changes to the destination)")
+	syncCmd.Flags().BoolP("dry-run", "n", false, "Compare the source with the destination and report what a real sync would do, without changing the destination or the local files (reads only)")
 	syncCmd.Flags().BoolP("force", "F", false, "Skip confirmation prompt")
 }
 
@@ -235,7 +342,13 @@ func syncWorkflows(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, from
 		wf["slug"] = slug
 
 		if dryRun {
-			report.Add("workflows/"+slug, utils.StatusWouldCommit, "")
+			status, detail, err := workflow.DryRunSync(mgmntClient, toWorkspace, slug, wf)
+			if err != nil {
+				errors = append(errors, clierr.ItemFailure("workflows/"+slug, "failed to compare", err))
+				report.Fail("workflows/"+slug, err)
+				continue
+			}
+			report.Add("workflows/"+slug, status, detail)
 			continue
 		}
 
@@ -305,7 +418,13 @@ func syncSchemas(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fromWo
 		}
 
 		if dryRun {
-			report.Add("schemas/"+slug, utils.StatusWouldCommit, "")
+			status, detail, err := schema.DryRunSync(mgmntClient, toWorkspace, slug, sch)
+			if err != nil {
+				errors = append(errors, clierr.ItemFailure("schemas/"+slug, "failed to compare", err))
+				report.Fail("schemas/"+slug, err)
+				continue
+			}
+			report.Add("schemas/"+slug, status, detail)
 			continue
 		}
 
@@ -361,10 +480,18 @@ func syncEvents(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fromWor
 		spinner.Stop("")
 		return clierr.Wrap(err, clierr.CodeFileParseFailed, "error reading events from files")
 	}
-	if len(events) == 0 || dryRun {
+	if len(events) == 0 {
 		spinner.Stop("")
+		return failed()
+	}
+	if dryRun {
+		statuses, err := event.DryRunSync(mgmntClient, toWorkspace, events)
+		spinner.Stop("")
+		if err != nil {
+			return err
+		}
 		for i := range events {
-			report.Add("events/"+event.EventName(events, i), utils.StatusWouldPush, "")
+			report.Add("events/"+event.EventName(events, i), statuses[i], "")
 		}
 		return failed()
 	}
@@ -419,15 +546,25 @@ func syncCategories(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fro
 	// The destination draft's hash goes with the push, so the API refuses it
 	// if the draft changes in between.
 	expectedHash := ""
+	var destDraft any // the destination's draft tree, for a dry run
 	if dest, err := mgmntClient.ListCategories(toWorkspace, "draft"); err == nil && dest != nil {
 		expectedHash = dest.Hash
+		destDraft = dest.RootCategories
 		if removed := category.RemovedCategories(dest.RootCategories, categories.RootCategories); len(removed) > 0 {
 			removedDetail = fmt.Sprintf("removes categories that are only in %s: %s", toWorkspace, strings.Join(removed, ", "))
 		}
 	}
 	if dryRun {
 		spinner.Stop("")
-		report.Add("preference_categories", utils.StatusWouldCommit, removedDetail)
+		var destLive any
+		if live, err := mgmntClient.ListCategories(toWorkspace, "live"); err == nil && live != nil {
+			destLive = live.RootCategories
+		}
+		status, detail := categoryDryRun(categories.RootCategories, destDraft, destLive, toWorkspace, removedDetail)
+		report.Add("preference_categories", status, detail)
+		if err := syncCategoryTranslations(report, mgmntClient, fromWorkspace, toWorkspace, dirPath, true); err != nil {
+			return clierr.Wrap(err, clierr.CodeAPIInternal, "error comparing category translations")
+		}
 		return nil
 	}
 
@@ -447,14 +584,14 @@ func syncCategories(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fro
 	report.Add("preference_categories", status, detail)
 
 	// Sync category translations
-	if err := syncCategoryTranslations(report, mgmntClient, fromWorkspace, toWorkspace, dirPath); err != nil {
+	if err := syncCategoryTranslations(report, mgmntClient, fromWorkspace, toWorkspace, dirPath, false); err != nil {
 		return clierr.Wrap(err, clierr.CodeAPIInternal, "error syncing category translations")
 	}
 
 	return nil
 }
 
-func syncCategoryTranslations(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fromWorkspace, toWorkspace, dirPath string) error {
+func syncCategoryTranslations(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fromWorkspace, toWorkspace, dirPath string, dryRun bool) error {
 	dirPath = filepath.Join(dirPath, "translations")
 	if err := os.MkdirAll(dirPath, 0o755); err != nil {
 		return clierr.Wrap(err, clierr.CodeFileNotFound, "failed to create translations directory")
@@ -506,6 +643,17 @@ func syncCategoryTranslations(report *utils.Report, mgmntClient *mgmnt.SS_MgmntC
 
 		if err := os.WriteFile(filename, fileData, 0644); err != nil {
 			fail(locale, fmt.Sprintf("failed to write translation file for locale %s: %v", locale, err), err)
+			continue
+		}
+
+		if dryRun {
+			status, detail, err := cattranslation.PushLocale(mgmntClient, toWorkspace, locale, *translations, true)
+			if err != nil {
+				fail(locale, clierr.ItemFailure("preference_categories/translations/"+locale+".json", "failed to compare", err), err)
+				continue
+			}
+			spinner.Stop("")
+			report.Add("preference_categories/translations/"+locale+".json", status, detail)
 			continue
 		}
 
@@ -564,6 +712,13 @@ func syncTranslation(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fr
 	for _, e := range writeStats.Errors {
 		errors = append(errors, "pull: "+e)
 	}
+	var wouldDo func(fileName string, content map[string]any) string
+	destDraftIsLive, wouldSend := false, 0 // for a dry run
+	if dryRun {
+		if wouldDo, destDraftIsLive, err = translation.DryRunSync(mgmntClient, toWorkspace); err != nil {
+			return err
+		}
+	}
 	successCount := 0
 	for _, file := range files {
 		if file.IsDir() || !strings.HasSuffix(file.Name(), ".json") {
@@ -586,7 +741,11 @@ func syncTranslation(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fr
 		}
 
 		if dryRun {
-			report.Add("translations/"+file.Name(), utils.StatusWouldPush, "")
+			status := wouldDo(file.Name(), translation)
+			if status != utils.StatusUnchanged {
+				wouldSend++
+			}
+			report.Add("translations/"+file.Name(), status, "")
 			successCount++
 			continue
 		}
@@ -608,7 +767,15 @@ func syncTranslation(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, fr
 
 	// Nothing pushed means nothing to commit (and a destination with no
 	// translations yet has no draft to commit).
-	if successCount == 0 || dryRun || !commit {
+	if successCount == 0 || !commit {
+		return nil
+	}
+	if dryRun {
+		status, detail := utils.StatusWouldCommit, "every draft translation file in "+toWorkspace
+		if wouldSend == 0 && destDraftIsLive {
+			status, detail = utils.DryRunNothingToSend(true, true)
+		}
+		report.Add("translations", status, detail)
 		return nil
 	}
 
@@ -673,7 +840,7 @@ func syncTemplates(report *utils.Report, mgmntClient *mgmnt.SS_MgmntClient, from
 		templateDir := filepath.Join(dirPath, slug)
 		// Sync commits only the variants that pass pre-commit validation.
 		status, detail, err := template.PushTemplate(mgmntClient, toWorkspace, slug, templateDir, template.PushOptions{
-			CommitMessage: commitMessage, Commit: commit, SkipInvalid: true, DryRun: dryRun, PushAll: true,
+			CommitMessage: commitMessage, Commit: commit, SkipInvalid: true, DryRun: dryRun, PushAll: !dryRun, Overwrite: dryRun,
 		})
 		if err != nil {
 			pushErrors = append(pushErrors, clierr.ItemFailure("templates/"+slug, "failed to push", err))

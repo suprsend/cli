@@ -22,7 +22,7 @@ suprsend event push [flags]
   # Push an event inline via JSON, linked to the "user-signup" schema
   suprsend event push --json '{"events":[{"name":"user_signed_up","payload_schema":{"schema":"user-signup"}}]}'
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which events differ from the workspace, without changing anything
   suprsend event push --dry-run
 ```
 
@@ -30,7 +30,7 @@ suprsend event push [flags]
 
 ```
   -d, --dir string    Directory containing per-event subdirectories (default: ./suprsend/events)
-  -n, --dry-run       Parse the local files and list every event as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run       Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -h, --help          help for push
   -j, --json string   Events payload as a JSON object with an "events" array, e.g. '{"events":[{"name":"user_signed_up","description":"Signup completed","payload_schema":{"schema":"user-signup","version_no":1}}]}'. payload_schema links the event to an existing schema by slug (version_no is optional); it is not an inline JSON Schema
 ```

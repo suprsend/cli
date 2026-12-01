@@ -13,7 +13,10 @@ import (
 // pushCategories pushes the categories unless the workspace's draft already
 // matches them, and returns the report status and detail: created, updated,
 // unchanged, or with commit committed/unchanged.
-func pushCategories(client *mgmnt.SS_MgmntClient, workspace string, categories *CategoriesOnDisk, commit bool, commitMessage string) (string, string, error) {
+//
+// With dryRun it makes the same reads and the same decision and sends
+// nothing; the detail names the categories a real push would remove.
+func pushCategories(client *mgmnt.SS_MgmntClient, workspace string, categories *CategoriesOnDisk, commit bool, commitMessage string, dryRun bool) (string, string, error) {
 	remote, err := client.ListCategories(workspace, "draft")
 	exists := true
 	switch {
@@ -23,6 +26,16 @@ func pushCategories(client *mgmnt.SS_MgmntClient, workspace string, categories *
 		return "", "", clierr.Wrap(err, clierr.CodeAPIInternal, "")
 	}
 	if exists && remote != nil && treeFingerprint(remote.RootCategories) == treeFingerprint(categories.RootCategories) {
+		if dryRun {
+			same := false
+			if commit {
+				if live, err := client.ListCategories(workspace, "live"); err == nil && live != nil {
+					same = treeFingerprint(live.RootCategories) == treeFingerprint(categories.RootCategories)
+				}
+			}
+			s, d := utils.DryRunNothingToSend(commit, same)
+			return s, d, nil
+		}
 		if !commit {
 			return utils.StatusUnchanged, "", nil
 		}
@@ -45,6 +58,16 @@ func pushCategories(client *mgmnt.SS_MgmntClient, workspace string, categories *
 			}
 			return utils.StatusUnchanged, note, nil
 		}
+	}
+	if dryRun {
+		status, detail := utils.StatusUpdated, ""
+		if !exists {
+			status = utils.StatusCreated
+		} else if note := removedNote(remote, categories); note != "" {
+			detail = "would be " + note
+		}
+		s, d := utils.DryRunStatus(status, detail, commit)
+		return s, d, nil
 	}
 	// The hash of the draft just compared with: the API refuses the push if
 	// the draft has changed since, as a push replaces the whole tree.
@@ -142,4 +165,10 @@ func categorySlugs(roots []mgmnt.RootCategory) []string {
 		}
 	}
 	return slugs
+}
+
+// SameTree reports whether two category trees are the same once compared
+// the way a push compares them.
+func SameTree(a, b any) bool {
+	return treeFingerprint(a) == treeFingerprint(b)
 }

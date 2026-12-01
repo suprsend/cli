@@ -17,7 +17,7 @@ suprsend translation push [flags]
   # Push and commit to live immediately
   suprsend translation push --commit
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which files differ from the workspace's drafts, without changing anything
   suprsend translation push --dry-run
 ```
 
@@ -25,7 +25,7 @@ suprsend translation push [flags]
 
 - Push first lists the workspace's draft translation files and sends only the files whose content differs. Each file is reported on stdout as `created`, `updated`, `unchanged` (not sent) or `failed`; with `--commit`, a final `translations` line says `committed` or `unchanged`. With `-o json` the result is one JSON object with `items` and `counts`.
 - `--commit` publishes all pending draft translation files in the workspace, including ones someone else drafted. If any file of this push failed, nothing is committed and the command exits non-zero. The confirmation prompt only appears when stdin is a TTY: in non-interactive shells (CI, agents) the commit proceeds without asking, even without `-F`.
-- `--dry-run` makes no API calls: every local file that parses is reported `would-push`, including ones a real push would report `unchanged`, and the workspace is not checked.
+- `--dry-run` lists the workspace's draft translation files, compares, and sends nothing: each file is reported `would-create`, `would-update` or `unchanged`, and with `--commit` a final `translations` line says `would-commit`, or `unchanged` when no file would be sent and the drafts are already live. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.
 
 ### Options
 
@@ -33,7 +33,7 @@ suprsend translation push [flags]
   -c, --commit                  Promote changes from draft to live after pushing
       --commit-message string   With --commit: message describing the changes being committed
   -d, --dir string              Directory containing translation JSON files (default: ./suprsend/translations)
-  -n, --dry-run                 Parse the local files and list them as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip confirmation prompt when --commit is set
   -h, --help                    help for push
   -j, --json string             Translations as a JSON object mapping translation file names without the .json extension to their content objects, e.g. '{"candidate.es":{"key":"valor"},"fr":{"key":"valeur"}}' pushes candidate.es.json and fr.json

@@ -26,6 +26,9 @@ type fakeAPI struct {
 	saves  int
 	// lastBody is the body of the latest push, as sent.
 	lastBody map[string]any
+	// live holds the live versions by slug. Nil means every draft is also
+	// what is live.
+	live map[string]map[string]any
 }
 
 func (f *fakeAPI) handler(t *testing.T) http.HandlerFunc {
@@ -43,6 +46,9 @@ func (f *fakeAPI) handler(t *testing.T) http.HandlerFunc {
 		switch r.Method {
 		case http.MethodGet:
 			wf, ok := f.drafts[slug]
+			if r.URL.Query().Get("mode") == "live" && f.live != nil {
+				wf, ok = f.live[slug]
+			}
 			if !ok {
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = w.Write([]byte(`{"code":404,"message":"workflow not found"}`))
@@ -265,7 +271,27 @@ func TestPushAfterLivePull(t *testing.T) {
 	})
 }
 
-// The API keeps these lists as sets and returns them in varying order.
+// The order of a routing sequence is the order channels are tried in, so a
+// reorder is a change. The order of the node's other channel lists is not.
+func TestFingerprintKeepsRoutingSequenceOrder(t *testing.T) {
+	wf := func(sequence, channels []any) map[string]any {
+		return map[string]any{"slug": "s", "tree": map[string]any{"nodes": []any{
+			map[string]any{"node_type": "send_smart_channel_routing", "properties": map[string]any{
+				"routing_basis": "channels_sequence", "routing_channels_sequence": sequence, "channels": channels, "template": "t",
+			}},
+		}}}
+	}
+	a := wf([]any{"email", "sms"}, []any{"email", "sms"})
+	if fingerprint(a) == fingerprint(wf([]any{"sms", "email"}, []any{"email", "sms"})) {
+		t.Error("a reordered routing sequence should change the fingerprint")
+	}
+	if fingerprint(a) != fingerprint(wf([]any{"email", "sms"}, []any{"sms", "email"})) {
+		t.Error("the order of channels changed the fingerprint")
+	}
+}
+
+// The order of these lists has no meaning, and the API used to return them in
+// varying order.
 func TestFingerprintIgnoresSetOrder(t *testing.T) {
 	wf := func(events []any, mandatory []any) map[string]any {
 		return map[string]any{"slug": "s", "trigger_events": events, "tree": map[string]any{"nodes": []any{
@@ -366,5 +392,76 @@ func TestFileWithoutIsEnabledIsNotALocalChange(t *testing.T) {
 	wf["name"] = "Fresh!!"
 	if _, _, err := pushOne(client, "staging", "fresh", wf, opts); !clierr.HasCode(err, clierr.CodeAPIConflict) {
 		t.Fatalf("local edit after a workspace change: err = %v, want api-conflict", err)
+	}
+}
+
+// A dry run makes the same decision as a real push from the same reads, and
+// sends and records nothing.
+func TestDryRunComparesAndSendsNothing(t *testing.T) {
+	api := &fakeAPI{drafts: map[string]map[string]any{}}
+	api.save("welcome", map[string]any{"slug": "welcome", "name": "Welcome", "tree": map[string]any{"nodes": []any{"email"}}})
+	srv := httptest.NewServer(api.handler(t))
+	defer srv.Close()
+	client := mgmnt.NewClientWithUrls("token", srv.URL+"/", srv.URL+"/", false)
+
+	st, err := state.Load(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := copyMap(api.drafts["welcome"])
+	RecordPulled(st, "staging", local, nil)
+	recorded, _ := st.Get("staging", "welcome")
+	dry := pushOptions{state: st, dryRun: true}
+
+	check := func(step, slug string, wf map[string]any, o pushOptions, want string) {
+		t.Helper()
+		status, _, err := pushOne(client, "staging", slug, wf, o)
+		if err != nil || status != want {
+			t.Fatalf("%s: got %q, %v; want %q", step, status, err, want)
+		}
+	}
+	dryCommit := pushOptions{state: st, dryRun: true, commit: true}
+	check("right after pull", "welcome", local, dry, utils.StatusUnchanged)
+	// The draft is what is live: the real run's commit finds no changes.
+	check("right after pull, with commit, draft is live", "welcome", local, dryCommit, utils.StatusUnchanged)
+	if status, _, err := pushOne(client, "staging", "welcome", local, pushOptions{state: st, commit: true}); err != nil || status != utils.StatusUnchanged {
+		t.Fatalf("the real run in that state: %q, %v; want unchanged", status, err)
+	}
+	// The live version is older than the draft: a commit would publish it.
+	older := copyMap(api.drafts["welcome"])
+	older["name"], older["hash"] = "Welcome (old)", "h-live"
+	api.mu.Lock()
+	api.live = map[string]map[string]any{"welcome": older}
+	api.mu.Unlock()
+	check("with commit, draft differs from live", "welcome", local, dryCommit, utils.StatusWouldCommit)
+	// A file that equals live while the draft differs: only the draft changes.
+	liveCopy := copyMap(older)
+	status, detail, err := pushOne(client, "staging", "welcome", liveCopy, pushOptions{dryRun: true, commit: true, overwrite: true})
+	if err != nil || status != utils.StatusWouldUpdate || !strings.Contains(detail, "nothing new goes live") {
+		t.Fatalf("a file that matches live over a different draft: %q (%s), %v", status, detail, err)
+	}
+	api.mu.Lock()
+	api.live = nil
+	api.mu.Unlock()
+	check("a workflow the workspace doesn't have", "brand-new", copyMap(local), dry, utils.StatusWouldCreate)
+
+	edited := copyMap(local)
+	edited["name"] = "Welcome!"
+	check("a local edit", "welcome", edited, dry, utils.StatusWouldUpdate)
+
+	// Someone edits the draft in the dashboard.
+	api.edit("welcome", "tree", map[string]any{"nodes": []any{"email", "sms"}})
+	check("a stale copy", "welcome", local, dry, utils.StatusSkipped)
+	_, _, err = pushOne(client, "staging", "welcome", edited, dry)
+	var ce *clierr.CLIError
+	if !errors.As(err, &ce) || ce.Code != clierr.CodeAPIConflict {
+		t.Fatalf("changed on both sides: got %v, want a conflict", err)
+	}
+
+	if api.pushCount() != 0 {
+		t.Fatalf("a dry run sent %d push(es)", api.pushCount())
+	}
+	if now, _ := st.Get("staging", "welcome"); now != recorded {
+		t.Fatalf("a dry run changed the state entry: %+v, was %+v", now, recorded)
 	}
 }

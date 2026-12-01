@@ -77,3 +77,16 @@ func planEvents(client *mgmnt.SS_MgmntClient, workspace string, events []any) (s
 	}
 	return statuses, toSend, unlink, nil
 }
+
+// DryRunSync returns, for each of events, what sending it to workspace
+// would do: would-create, would-update or unchanged.
+func DryRunSync(client *mgmnt.SS_MgmntClient, workspace string, events []any) ([]string, error) {
+	statuses, _, _, err := planEvents(client, workspace, events)
+	if err != nil {
+		return nil, err
+	}
+	for i, status := range statuses {
+		statuses[i], _ = utils.DryRunStatus(status, "", false)
+	}
+	return statuses, nil
+}

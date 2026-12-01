@@ -32,7 +32,7 @@ suprsend template push [<slug>] [flags]
   # Commit only the variants that pass validation
   suprsend template push welcome-email --commit --skip-invalid
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which templates and parts differ from the workspace, without changing anything
   suprsend template push --dry-run
 ```
 
@@ -42,7 +42,7 @@ suprsend template push [<slug>] [flags]
   -c, --commit                  Commit the pushed templates to live
       --commit-message string   With --commit: commit message describing the changes
   -d, --dir string              Input directory for templates (default: ./suprsend/templates)
-  -n, --dry-run                 Read the local files and list every template as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run                 Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -F, --force                   Skip the confirmation prompt for --commit
   -h, --help                    help for push
       --overwrite               Push your copy of each part even when the workspace's version changed since the last pull or push, replacing that change

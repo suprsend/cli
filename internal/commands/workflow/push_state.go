@@ -24,11 +24,14 @@ func fingerprint(wf map[string]any) string {
 	return state.Fingerprint(sortChannels(wf), workflowIgnore...)
 }
 
-// setFields are the node properties the API keeps as sets (it stores
-// list(set(...)) and re-saves nodes on a draft read), so their order differs
-// between two reads of the same workflow and isn't a change. That includes
-// routing_channels_sequence, whose order the API does not preserve either.
-var setFields = []string{"channels", "mandatory_channels", "routing_channels_sequence", "user_selection"}
+// setFields are the node properties whose order has no meaning. Before
+// suprsend-api #767 the API stored them as list(set(...)) and re-saved nodes
+// on a draft read, so the order differed between two reads; drafts and live
+// versions saved back then still differ in it. routing_channels_sequence is
+// not one of them: its order is the order channels are tried in, and the API
+// keeps it since #767. An older API still shuffles it, so against one a
+// workflow with a routing sequence can read as changed when it isn't.
+var setFields = []string{"channels", "mandatory_channels", "user_selection"}
 
 // sortChannels returns v with those node properties, and the workflow's
 // trigger_events, sorted. v is not modified.
@@ -155,6 +158,38 @@ func draftOf(client *mgmnt.SS_MgmntClient, workspace, slug string) (string, map[
 	return fingerprint(*wf), *wf, nil
 }
 
+// replacesDraftNote is the dry-run detail for an item that would be sent
+// although it equals the live version: only the draft changes.
+const replacesDraftNote = "replaces the workspace's draft, which has other changes; the file matches live, so nothing new goes live"
+
+// liveOf returns the live version of slug, or nil when it has none.
+func liveOf(client *mgmnt.SS_MgmntClient, workspace, slug string) (map[string]any, error) {
+	wf, err := client.GetWorkflowDetailBySlug(workspace, slug, "live")
+	if clierr.HasCode(err, clierr.CodeAPINotFound) || (err == nil && wf == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, clierr.Wrap(err, clierr.CodeAPIInternal, "")
+	}
+	return *wf, nil
+}
+
+// draftIsLive reports whether a commit of slug would find nothing to
+// publish. The API decides that by comparing the two versions' hashes; when
+// a hash is missing the definitions are compared instead.
+func draftIsLive(client *mgmnt.SS_MgmntClient, workspace, slug string, draft map[string]any) (bool, error) {
+	live, err := liveOf(client, workspace, slug)
+	if err != nil || live == nil || draft == nil {
+		return false, err
+	}
+	draftHash, _ := draft["hash"].(string)
+	liveHash, _ := live["hash"].(string)
+	if draftHash != "" && liveHash != "" {
+		return draftHash == liveHash, nil
+	}
+	return fingerprint(draft) == fingerprint(live), nil
+}
+
 // withStoredEnabled returns wf with is_enabled taken from draft when wf has
 // no such key: a push without it keeps the workspace's value, so for the
 // comparison the local copy has that value. wf is not modified.
@@ -184,6 +219,9 @@ type pushOptions struct {
 	// state is the record of earlier pulls and pushes; nil when there is
 	// no directory to keep one in (--json).
 	state *state.File
+	// dryRun makes the same decision from the same reads, and sends and
+	// records nothing.
+	dryRun bool
 }
 
 // pushOne pushes a workflow unless the workspace already has it, or has a
@@ -220,6 +258,16 @@ func pushOne(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string
 		}
 		return utils.StatusUnchanged, pendingNote, nil
 	case state.Unchanged:
+		if opts.dryRun {
+			same := false
+			if opts.commit {
+				if same, err = draftIsLive(client, workspace, slug, draft); err != nil {
+					return "", "", err
+				}
+			}
+			s, d := utils.DryRunNothingToSend(opts.commit, same)
+			return s, d, nil
+		}
 		opts.state.Set(workspace, slug, state.Entry{Remote: remote, Local: local})
 		if !opts.commit {
 			return utils.StatusUnchanged, "", nil
@@ -231,6 +279,24 @@ func pushOne(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string
 		s, d := utils.PushStatus(status)
 		return s, d, nil
 	default:
+		if opts.dryRun {
+			status := utils.StatusUpdated
+			if action == state.Create {
+				status = utils.StatusCreated
+			}
+			// The file may be the live version while the draft holds
+			// other changes: the push then replaces the draft with what is
+			// already live, and the commit finds nothing to publish.
+			if opts.commit && action != state.Create {
+				if live, err := liveOf(client, workspace, slug); err != nil {
+					return "", "", err
+				} else if live != nil && fingerprint(withStoredEnabled(wf, live)) == fingerprint(live) {
+					return utils.StatusWouldUpdate, replacesDraftNote, nil
+				}
+			}
+			s, d := utils.DryRunStatus(status, "", opts.commit)
+			return s, d, nil
+		}
 		commitStatus, err := client.PushWorkflow(workspace, slug, wf, opts.commit, opts.commitMessage)
 		if err == nil || mgmnt.DraftSaved(err) {
 			recordPushed(client, opts.state, workspace, slug, wf)
@@ -292,4 +358,11 @@ func conflictError(resource, workspace string, deleted bool) error {
 	return clierr.New(fmt.Sprintf("%s: %s in workspace %q since the last pull or push, and also changed locally", resource, what, workspace), clierr.CodeAPIConflict).
 		WithResource(resource).
 		WithHint("copy your edit, pull to get the workspace's version, and reapply it; or pass --overwrite to replace the workspace's version with yours")
+}
+
+// DryRunSync says what sending wf to workspace would do, for `sync
+// --dry-run`: would-create, would-update, or would-commit when the draft
+// already matches. sync keeps no state and overwrites, so nothing is skipped.
+func DryRunSync(client *mgmnt.SS_MgmntClient, workspace, slug string, wf map[string]any) (string, string, error) {
+	return pushOne(client, workspace, slug, wf, pushOptions{commit: true, overwrite: true, dryRun: true})
 }

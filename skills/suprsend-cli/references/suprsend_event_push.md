@@ -20,7 +20,7 @@ suprsend event push [flags]
   # Push an event inline via JSON, linked to the "user-signup" schema
   suprsend event push --json '{"events":[{"name":"user_signed_up","payload_schema":{"schema":"user-signup"}}]}'
 
-  # Dry run: check that the local files parse, without calling the API
+  # Dry run: see which events differ from the workspace, without changing anything
   suprsend event push --dry-run
 ```
 
@@ -28,7 +28,7 @@ suprsend event push [flags]
 
 - Push first lists the workspace's events and sends only the ones that are new or differ (by name, description and payload_schema). The API saves the valid events and reports each event separately. Each event is reported on stdout as `created`, `updated`, `unchanged` (not sent) or `failed`; rejected events (for example a `payload_schema` that names a schema or `version_no` that does not exist or is not live in the workspace) are listed by name and the command exits 1; the other events are still saved. With `-o json` the result is one JSON object with `items` and `counts`.
 - An event is sent as given, not merged with what the workspace has: an event whose `payload_schema` is left out (in `event.json` or `--json`) has its existing schema link **removed**. Include every field you want to keep; `event pull` or `event get` shows the current ones. This differs from `schema push`, where a key left out keeps its value.
-- `--dry-run` makes no API calls: every local event is reported `would-push`, including ones a real run would report `unchanged`, and the workspace is not checked.
+- `--dry-run` lists the workspace's events, compares, and sends nothing: each event is reported `would-create`, `would-update` or `unchanged`, and the detail says when a real push would remove the event's schema link. It needs a working token and an existing workspace, since it reads from the API; it writes nothing.
 - The API stores event names in upper case: `Order_Placed` is saved, triggered and pulled as `ORDER_PLACED`.
 - There is no rename: changing `name` in a pulled `event.json` and pushing creates a **new** event next to the old one, and workflows triggered by the old name keep using it. Push warns when a file's `name` no longer matches its directory.
 
@@ -36,7 +36,7 @@ suprsend event push [flags]
 
 ```
   -d, --dir string    Directory containing per-event subdirectories (default: ./suprsend/events)
-  -n, --dry-run       Parse the local files and list every event as would-push, without calling the API (no comparison with the workspace)
+  -n, --dry-run       Compare with the workspace and report what a real push would do, without changing anything (reads only)
   -h, --help          help for push
   -j, --json string   Events payload as a JSON object with an "events" array, e.g. '{"events":[{"name":"user_signed_up","description":"Signup completed","payload_schema":{"schema":"user-signup","version_no":1}}]}'. payload_schema links the event to an existing schema by slug (version_no is optional); it is not an inline JSON Schema
 ```

@@ -20,19 +20,19 @@ suprsend category translation push [flags]
   # Push from a custom directory (the directory that contains the locale files)
   suprsend category translation push --dir ./my-categories/translations
 
-  # Dry run: list the locale files, without reading them or calling the API
+  # Dry run: see which locales differ from the workspace, without changing anything
   suprsend category translation push --dry-run
 ```
 
 ### Tips
 
-- Each locale is compared with the workspace's and reported on stdout as `created` or `updated` (translations go live immediately), `unchanged` (the workspace already has the same, so nothing was sent), `skipped` (English) or `failed`, followed by a summary. Keys the API didn't save (not a section or category slug in the workspace) are named in the locale's result line: fix or remove them, since the locale is otherwise pushed again every time; with `-o json` the result is one JSON object with `items` and `counts`. `--dry-run` makes no API calls and does not read the files: every non-English locale file is reported `would-push`, including ones a real push would report `unchanged` or fail to parse.
+- Each locale is compared with the workspace's and reported on stdout as `created` or `updated` (translations go live immediately), `unchanged` (the workspace already has the same, so nothing was sent), `skipped` (English) or `failed`, followed by a summary. Keys the API didn't save (not a section or category slug in the workspace) are named in the locale's result line: fix or remove them, since the locale is otherwise pushed again every time; with `-o json` the result is one JSON object with `items` and `counts`. `--dry-run` reads each locale file, compares it with the workspace's and sends nothing: `would-create`, `would-update` or `unchanged`. It needs a working token and an existing workspace.
 
 ### Options
 
 ```
   -d, --dir string      Directory containing translation JSON files (default: suprsend/preference_categories/translations)
-  -n, --dry-run         List the locale files as would-push, without reading them or calling the API
+  -n, --dry-run         Compare each locale with the workspace and report what a real push would do, without changing anything (reads only)
   -h, --help            help for push
       --locale string   Locale code to push, e.g., es, fr (omit to push all)
 ```

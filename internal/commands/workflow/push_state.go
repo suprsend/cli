@@ -24,11 +24,14 @@ func fingerprint(wf map[string]any) string {
 	return state.Fingerprint(sortChannels(wf), workflowIgnore...)
 }
 
-// setFields are the node properties the API keeps as sets (it stores
-// list(set(...)) and re-saves nodes on a draft read), so their order differs
-// between two reads of the same workflow and isn't a change. That includes
-// routing_channels_sequence, whose order the API does not preserve either.
-var setFields = []string{"channels", "mandatory_channels", "routing_channels_sequence", "user_selection"}
+// setFields are the node properties whose order has no meaning. Before
+// suprsend-api #767 the API stored them as list(set(...)) and re-saved nodes
+// on a draft read, so the order differed between two reads; drafts and live
+// versions saved back then still differ in it. routing_channels_sequence is
+// not one of them: its order is the order channels are tried in, and the API
+// keeps it since #767. An older API still shuffles it, so against one a
+// workflow with a routing sequence can read as changed when it isn't.
+var setFields = []string{"channels", "mandatory_channels", "user_selection"}
 
 // sortChannels returns v with those node properties, and the workflow's
 // trigger_events, sorted. v is not modified.

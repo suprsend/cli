@@ -271,7 +271,27 @@ func TestPushAfterLivePull(t *testing.T) {
 	})
 }
 
-// The API keeps these lists as sets and returns them in varying order.
+// The order of a routing sequence is the order channels are tried in, so a
+// reorder is a change. The order of the node's other channel lists is not.
+func TestFingerprintKeepsRoutingSequenceOrder(t *testing.T) {
+	wf := func(sequence, channels []any) map[string]any {
+		return map[string]any{"slug": "s", "tree": map[string]any{"nodes": []any{
+			map[string]any{"node_type": "send_smart_channel_routing", "properties": map[string]any{
+				"routing_basis": "channels_sequence", "routing_channels_sequence": sequence, "channels": channels, "template": "t",
+			}},
+		}}}
+	}
+	a := wf([]any{"email", "sms"}, []any{"email", "sms"})
+	if fingerprint(a) == fingerprint(wf([]any{"sms", "email"}, []any{"email", "sms"})) {
+		t.Error("a reordered routing sequence should change the fingerprint")
+	}
+	if fingerprint(a) != fingerprint(wf([]any{"email", "sms"}, []any{"sms", "email"})) {
+		t.Error("the order of channels changed the fingerprint")
+	}
+}
+
+// The order of these lists has no meaning, and the API used to return them in
+// varying order.
 func TestFingerprintIgnoresSetOrder(t *testing.T) {
 	wf := func(events []any, mandatory []any) map[string]any {
 		return map[string]any{"slug": "s", "trigger_events": events, "tree": map[string]any{"nodes": []any{
